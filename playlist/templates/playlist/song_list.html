@@ -8,7 +8,7 @@
     <button type="button" class="stat-card stat-total" data-stat-shortcut="all" title="전체 곡 보기">
         <div>
             <div class="stat-label">전체 곡 수</div>
-            <div class="stat-value">{{ stats.total }}</div>
+            <div class="stat-value" id="stat-total-count">{{ stats.total }}</div>
         </div>
         <div class="stat-icon" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -22,7 +22,7 @@
     <button type="button" class="stat-card stat-sheets" data-stat-shortcut="sheets" title="악보 보유 곡만 보기">
         <div>
             <div class="stat-label">악보 보유 곡</div>
-            <div class="stat-value">{{ stats.with_sheets }}</div>
+            <div class="stat-value" id="stat-sheets-count">{{ stats.with_sheets }}</div>
         </div>
         <div class="stat-icon" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -37,7 +37,7 @@
     <button type="button" class="stat-card stat-ready" data-stat-shortcut="ready" title="완곡 가능 곡만 보기">
         <div>
             <div class="stat-label">완곡 가능</div>
-            <div class="stat-value">{{ stats.ready }}</div>
+            <div class="stat-value" id="stat-ready-count">{{ stats.ready }}</div>
         </div>
         <div class="stat-icon" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -147,12 +147,22 @@
             <span>총 <strong id="visible-count">{{ songs|length }}</strong> / {{ stats.total }}곡</span>
         </div>
     </div>
+
+    {% if user.is_authenticated %}
+    <div class="bulk-select-bar" id="bulk-select-bar">
+        <label class="bulk-select-all-label" for="select-all-visible">
+            <input type="checkbox" id="select-all-visible" class="bulk-checkbox">
+            <span>현재 필터링된 곡 전체 선택 / 해제</span>
+        </label>
+        <span class="bulk-select-hint" id="select-bar-status">여러 곡을 체크해 상태·카테고리·셋리스트를 일괄 변경할 수 있습니다.</span>
+    </div>
+    {% endif %}
 </section>
 
 <!-- Song List / Card Grid Container -->
 <section
     id="songs-container"
-    class="songs-container view-list"
+    class="songs-container view-list {% if user.is_authenticated %}is-admin-mode{% endif %}"
     data-init-q="{{ initial_filters.q }}"
     data-init-category="{{ initial_filters.category }}"
     data-init-status="{{ initial_filters.status }}"
@@ -163,6 +173,7 @@
     {% for song in songs %}
     <article
         class="song-item"
+        data-song-id="{{ song.pk }}"
         data-number="{{ song.number|default:'' }}"
         data-title="{{ song.title }}"
         data-artist="{{ song.artist }}"
@@ -172,7 +183,19 @@
         data-setlist="{% if song.is_setlist %}1{% else %}0{% endif %}"
         data-updated="{{ song.updated_at|date:'U' }}"
     >
+        {% if user.is_authenticated %}
+        <div class="song-check-wrap">
+            <input
+                type="checkbox"
+                class="bulk-checkbox song-select-cb"
+                value="{{ song.pk }}"
+                aria-label="{{ song.title }} 일괄 선택"
+            >
+        </div>
+        {% endif %}
+
         <div class="song-star-wrap">
+            {% if user.is_authenticated %}
             <button
                 type="button"
                 class="star-btn {% if song.is_setlist %}active{% endif %}"
@@ -184,6 +207,17 @@
                     <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
                 </svg>
             </button>
+            {% else %}
+                {% if song.is_setlist %}
+                <span class="star-readonly active" title="셋리스트 선정 곡" aria-label="셋리스트 선정 곡">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                    </svg>
+                </span>
+                {% else %}
+                <span class="star-readonly" aria-hidden="true"></span>
+                {% endif %}
+            {% endif %}
         </div>
 
         <div class="song-number">
@@ -196,8 +230,8 @@
         </a>
 
         <div class="song-badges">
-            <span class="badge badge-cat-{{ song.category }}">{{ song.get_category_display }}</span>
-            <span class="badge badge-status-{{ song.status }}">{{ song.get_status_display }}</span>
+            <span class="badge badge-cat-{{ song.category }}" data-badge-category>{{ song.get_category_display }}</span>
+            <span class="badge badge-status-{{ song.status }}" data-badge-status>{{ song.get_status_display }}</span>
             {% if song.sheet_count > 0 %}
             <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
@@ -218,12 +252,14 @@
             {% endif %}
         </div>
 
+        {% if user.is_authenticated %}
         <a href="{% url 'playlist:song_edit' song.pk %}" class="song-edit-link" title="곡 수정" aria-label="{{ song.title }} 수정">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
         </a>
+        {% endif %}
     </article>
     {% endfor %}
 </section>
@@ -238,4 +274,47 @@
     <p>검색어 또는 선택된 필터 조건을 변경하거나 초기화해 보세요.</p>
     <button type="button" id="reset-filters-btn" class="btn btn-secondary">필터 초기화</button>
 </div>
+
+{% if user.is_authenticated %}
+<!-- Floating Bulk Action Bar (Admin Only) -->
+<aside
+    id="bulk-action-bar"
+    class="bulk-action-bar"
+    data-bulk-url="{% url 'playlist:bulk_update_songs' %}"
+    aria-label="선택된 곡 일괄 변경"
+    aria-hidden="true"
+>
+    <div class="bulk-bar-inner">
+        <div class="bulk-bar-count">
+            <span class="bulk-count-dot"></span>
+            <span><strong id="bulk-selected-count">0</strong>곡 선택됨</span>
+        </div>
+
+        <div class="bulk-bar-controls">
+            <select id="bulk-status-select" class="bulk-select" aria-label="연습 상태 일괄 변경">
+                <option value="">연습 상태 변경...</option>
+                {% for value, label in statuses %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+
+            <select id="bulk-category-select" class="bulk-select" aria-label="카테고리 일괄 변경">
+                <option value="">카테고리 변경...</option>
+                {% for value, label in categories %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+
+            <select id="bulk-setlist-select" class="bulk-select" aria-label="셋리스트 일괄 설정">
+                <option value="">셋리스트 설정...</option>
+                <option value="add">★ 셋리스트 추가</option>
+                <option value="remove">☆ 셋리스트 해제</option>
+            </select>
+
+            <button type="button" id="bulk-apply-btn" class="btn btn-primary btn-sm">적용</button>
+            <button type="button" id="bulk-clear-btn" class="btn btn-secondary btn-sm">선택 해제</button>
+        </div>
+    </div>
+</aside>
+{% endif %}
 {% endblock %}

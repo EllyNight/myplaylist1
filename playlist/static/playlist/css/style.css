@@ -175,6 +175,11 @@ button, input, select, textarea {
     gap: 10px;
 }
 
+.inline-logout-form {
+    margin: 0;
+    display: inline-flex;
+}
+
 /* Buttons */
 .btn {
     display: inline-flex;
@@ -738,6 +743,12 @@ button, input, select, textarea {
     font-weight: 500;
 }
 
+.badge-setlist-readonly {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+    color: #FCD34D;
+}
+
 /* ==========================================================================
    Song List & Card Views
    ========================================================================== */
@@ -775,10 +786,49 @@ button, input, select, textarea {
 /* List Mode Layout */
 .view-list .song-item {
     display: grid;
-    grid-template-columns: 46px 52px minmax(0, 1.5fr) auto auto 40px;
+    grid-template-columns: 36px 52px minmax(0, 1.5fr) auto auto;
     align-items: center;
     gap: 12px;
     padding: 12px 16px;
+}
+
+.view-list.is-admin-mode .song-item {
+    grid-template-columns: 26px 42px 52px minmax(0, 1.5fr) auto auto 36px;
+}
+
+.song-item.selected {
+    border-color: rgba(99, 102, 241, 0.7);
+    background: rgba(99, 102, 241, 0.12);
+    box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.25);
+}
+
+.song-check-wrap {
+    display: grid;
+    place-items: center;
+}
+
+.bulk-checkbox {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent-indigo);
+    cursor: pointer;
+    border-radius: 5px;
+    margin: 0;
+}
+
+.star-readonly {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    color: transparent;
+}
+
+.star-readonly.active {
+    background: var(--amber-bg);
+    border: 1px solid var(--amber-border);
+    color: var(--amber);
 }
 
 .view-list .song-main-link {
@@ -817,12 +867,22 @@ button, input, select, textarea {
     right: 14px;
 }
 
+.view-grid .song-check-wrap {
+    position: absolute;
+    top: 18px;
+    left: 16px;
+}
+
 .view-grid .song-number {
     font-size: 0.78rem;
     align-self: flex-start;
     padding: 2px 8px;
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.05);
+}
+
+.view-grid.is-admin-mode .song-number {
+    margin-left: 28px;
 }
 
 .view-grid .song-main-link {
@@ -1668,6 +1728,182 @@ button, input, select, textarea {
 }
 
 /* ==========================================================================
+   Admin Login Page
+   ========================================================================== */
+.auth-wrapper {
+    min-height: calc(100vh - 210px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 0;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 430px;
+    padding: 32px 30px 26px;
+}
+
+.auth-header {
+    text-align: center;
+    margin-bottom: 24px;
+}
+
+.auth-logo-badge {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 14px;
+    border-radius: 16px;
+    background: var(--accent-gradient);
+    display: grid;
+    place-items: center;
+    box-shadow: 0 10px 28px rgba(99, 102, 241, 0.36);
+}
+
+.auth-title {
+    margin: 0 0 8px;
+    font-size: 1.45rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.auth-subtitle {
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.auth-submit-btn {
+    width: 100%;
+    height: 44px;
+    font-size: 0.95rem;
+    margin-top: 4px;
+}
+
+.auth-footer {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-subtle);
+    text-align: center;
+}
+
+/* ==========================================================================
+   Bulk Select Bar & Floating Bulk Action Bar (Admin Only)
+   ========================================================================== */
+.bulk-select-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.bulk-select-all-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+}
+
+.bulk-select-hint {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.bulk-action-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    z-index: 75;
+    width: calc(100% - 32px);
+    max-width: 960px;
+    transform: translate(-50%, 140px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+}
+
+.bulk-action-bar.open {
+    transform: translate(-50%, 0);
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.bulk-bar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 13px 18px;
+    border-radius: var(--radius-lg);
+    background: rgba(17, 22, 34, 0.93);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(99, 102, 241, 0.48);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6), 0 0 28px rgba(99, 102, 241, 0.24);
+}
+
+.bulk-bar-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #FFFFFF;
+    white-space: nowrap;
+}
+
+.bulk-count-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--accent-sky);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+}
+
+.bulk-bar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.bulk-select {
+    height: 36px;
+    padding: 0 28px 0 11px;
+    border-radius: var(--radius-sm);
+    background: rgba(11, 14, 20, 0.85);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-size: 0.83rem;
+    outline: none;
+    cursor: pointer;
+}
+
+.bulk-select:focus {
+    border-color: var(--accent-sky);
+}
+
+.bulk-select option {
+    background: #141923;
+    color: #F3F4F6;
+}
+
+/* ==========================================================================
    Responsive Design (Tablet & Mobile)
    ========================================================================== */
 @media (max-width: 1024px) {
@@ -1684,7 +1920,11 @@ button, input, select, textarea {
     }
 
     .view-list .song-item {
-        grid-template-columns: 42px 44px minmax(0, 1fr) auto 36px;
+        grid-template-columns: 34px 44px minmax(0, 1fr) auto;
+    }
+
+    .view-list.is-admin-mode .song-item {
+        grid-template-columns: 24px 38px 44px minmax(0, 1fr) auto 36px;
     }
 
     .view-list .song-extra-meta {
@@ -1719,9 +1959,13 @@ button, input, select, textarea {
     }
 
     .view-list .song-item {
-        grid-template-columns: 38px minmax(0, 1fr) auto;
+        grid-template-columns: 34px minmax(0, 1fr);
         gap: 8px 10px;
         padding: 12px;
+    }
+
+    .view-list.is-admin-mode .song-item {
+        grid-template-columns: 24px 36px minmax(0, 1fr) auto;
     }
 
     .view-list .song-number {
@@ -1733,9 +1977,26 @@ button, input, select, textarea {
         justify-content: flex-start;
     }
 
-    .view-list .song-edit-link {
+    .view-list.is-admin-mode .song-badges {
+        grid-column: 3 / -1;
+    }
+
+    .view-list.is-admin-mode .song-edit-link {
         grid-row: 1;
-        grid-column: 3;
+        grid-column: 4;
+    }
+
+    .bulk-action-bar {
+        bottom: 12px;
+        width: calc(100% - 20px);
+    }
+
+    .bulk-bar-inner {
+        padding: 12px 14px;
+    }
+
+    .bulk-select {
+        flex: 1 1 130px;
     }
 
     .detail-hero {

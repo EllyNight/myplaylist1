@@ -42,14 +42,16 @@ git clone https://github.com/내깃허브아이디/내레포이름.git
 cd 내레포이름
 
 # 2. Python 3.11 가상환경 생성 및 활성화
-mkvirtualenv --python=/usr/bin/python3.11 playlist-env
+# (PythonAnywhere 시스템 이미지에 따라 python3.11 경로가 /usr/local/bin/python3.11일 수 있으므로 built-in venv 사용 권장)
+python3.11 -m venv ~/.virtualenvs/playlist-env
+source ~/.virtualenvs/playlist-env/bin/activate
 
 # 3. 필수 패키지 설치
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-> 참고: 나중에 새 Bash 콘솔을 열었을 때 가상환경을 다시 활성화하려면 `workon playlist-env`를 입력하면 됩니다.
+> 참고: 나중에 새 Bash 콘솔을 열었을 때 가상환경을 다시 활성화하려면 `source ~/.virtualenvs/playlist-env/bin/activate` (또는 `workon playlist-env`)를 입력하면 됩니다.
 
 ---
 

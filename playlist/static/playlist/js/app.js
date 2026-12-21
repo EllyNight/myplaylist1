@@ -256,6 +256,10 @@
             if (visibleCountEl) visibleCountEl.textContent = visible;
             if (emptyState) emptyState.classList.toggle('visible', visible === 0);
 
+            if (typeof window.__syncBulkUI === 'function') {
+                window.__syncBulkUI();
+            }
+
             // Sync URL query params cleanly
             const params = new URLSearchParams();
             if (state.q) params.set('q', state.q);
@@ -350,6 +354,217 @@
 
         sortItems();
         applyFilters();
+
+        /* ------------------------------------------------------------------
+           3-B. Bulk Selection & Floating Bulk Action Bar (Admin Only)
+           ------------------------------------------------------------------ */
+        const bulkBar = document.getElementById('bulk-action-bar');
+        const selectAllCb = document.getElementById('select-all-visible');
+        const selectBarStatus = document.getElementById('select-bar-status');
+        const bulkCountEl = document.getElementById('bulk-selected-count');
+        const bulkStatusSelect = document.getElementById('bulk-status-select');
+        const bulkCategorySelect = document.getElementById('bulk-category-select');
+        const bulkSetlistSelect = document.getElementById('bulk-setlist-select');
+        const bulkApplyBtn = document.getElementById('bulk-apply-btn');
+        const bulkClearBtn = document.getElementById('bulk-clear-btn');
+
+        if (bulkBar) {
+            function getAllCheckboxes() {
+                return Array.from(songsContainer.querySelectorAll('.song-select-cb'));
+            }
+
+            function getVisibleCheckboxes() {
+                return Array.from(
+                    songsContainer.querySelectorAll('.song-item:not(.hidden-by-filter) .song-select-cb')
+                );
+            }
+
+            function getCheckedCheckboxes() {
+                return Array.from(songsContainer.querySelectorAll('.song-select-cb:checked'));
+            }
+
+            function syncBulkUI() {
+                const allCbs = getAllCheckboxes();
+                allCbs.forEach((cb) => {
+                    const row = cb.closest('.song-item');
+                    if (row) row.classList.toggle('selected', cb.checked);
+                });
+
+                const checked = getCheckedCheckboxes();
+                const visibleCbs = getVisibleCheckboxes();
+                const visibleCheckedCount = visibleCbs.filter((cb) => cb.checked).length;
+
+                if (selectAllCb) {
+                    if (visibleCbs.length === 0) {
+                        selectAllCb.checked = false;
+                        selectAllCb.indeterminate = false;
+                    } else if (visibleCheckedCount === visibleCbs.length) {
+                        selectAllCb.checked = true;
+                        selectAllCb.indeterminate = false;
+                    } else if (visibleCheckedCount > 0) {
+                        selectAllCb.checked = false;
+                        selectAllCb.indeterminate = true;
+                    } else {
+                        selectAllCb.checked = false;
+                        selectAllCb.indeterminate = false;
+                    }
+                }
+
+                if (bulkCountEl) bulkCountEl.textContent = checked.length;
+                if (selectBarStatus) {
+                    selectBarStatus.textContent =
+                        checked.length > 0
+                            ? `${checked.length}곡이 선택되었습니다. 하단 바에서 일괄 변경을 적용하세요.`
+                            : '여러 곡을 체크해 상태·카테고리·셋리스트를 일괄 변경할 수 있습니다.';
+                }
+
+                const isOpen = checked.length > 0;
+                bulkBar.classList.toggle('open', isOpen);
+                bulkBar.setAttribute('aria-hidden', String(!isOpen));
+            }
+
+            window.__syncBulkUI = syncBulkUI;
+
+            songsContainer.addEventListener('change', (e) => {
+                if (e.target.classList.contains('song-select-cb')) {
+                    syncBulkUI();
+                }
+            });
+
+            if (selectAllCb) {
+                selectAllCb.addEventListener('change', () => {
+                    const shouldCheck = selectAllCb.checked;
+                    getVisibleCheckboxes().forEach((cb) => {
+                        cb.checked = shouldCheck;
+                    });
+                    syncBulkUI();
+                });
+            }
+
+            if (bulkClearBtn) {
+                bulkClearBtn.addEventListener('click', () => {
+                    getAllCheckboxes().forEach((cb) => {
+                        cb.checked = false;
+                    });
+                    if (bulkStatusSelect) bulkStatusSelect.value = '';
+                    if (bulkCategorySelect) bulkCategorySelect.value = '';
+                    if (bulkSetlistSelect) bulkSetlistSelect.value = '';
+                    syncBulkUI();
+                });
+            }
+
+            if (bulkApplyBtn) {
+                bulkApplyBtn.addEventListener('click', async () => {
+                    const checked = getCheckedCheckboxes();
+                    if (!checked.length) {
+                        showToast('먼저 변경할 곡을 선택해 주세요.', 'amber');
+                        return;
+                    }
+
+                    const status = bulkStatusSelect ? bulkStatusSelect.value : '';
+                    const category = bulkCategorySelect ? bulkCategorySelect.value : '';
+                    const setlist = bulkSetlistSelect ? bulkSetlistSelect.value : '';
+
+                    if (!status && !category && !setlist) {
+                        showToast('변경할 연습 상태, 카테고리 또는 셋리스트 옵션을 선택해 주세요.', 'amber');
+                        return;
+                    }
+
+                    const songIds = checked.map((cb) => Number(cb.value));
+                    const url = bulkBar.dataset.bulkUrl;
+                    bulkApplyBtn.disabled = true;
+
+                    try {
+                        const resp = await fetch(url, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': getCsrfToken(),
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                            body: JSON.stringify({
+                                song_ids: songIds,
+                                status,
+                                category,
+                                setlist,
+                            }),
+                        });
+                        const data = await resp.json();
+                        if (!resp.ok || !data.ok) {
+                            throw new Error(data.error || '일괄 변경 중 오류가 발생했습니다.');
+                        }
+
+                        const applied = data.applied || {};
+                        (data.song_ids || []).forEach((id) => {
+                            const row = songsContainer.querySelector(`.song-item[data-song-id="${id}"]`);
+                            if (!row) return;
+
+                            if (applied.status) {
+                                row.dataset.status = applied.status;
+                                const statusBadge = row.querySelector('[data-badge-status]');
+                                if (statusBadge) {
+                                    statusBadge.className = `badge badge-status-${applied.status}`;
+                                    statusBadge.textContent = applied.status_display;
+                                }
+                            }
+
+                            if (applied.category) {
+                                row.dataset.category = applied.category;
+                                const catBadge = row.querySelector('[data-badge-category]');
+                                if (catBadge) {
+                                    catBadge.className = `badge badge-cat-${applied.category}`;
+                                    catBadge.textContent = applied.category_display;
+                                }
+                            }
+
+                            if (typeof applied.is_setlist === 'boolean') {
+                                row.dataset.setlist = applied.is_setlist ? '1' : '0';
+                                const starBtn = row.querySelector('[data-toggle-setlist]');
+                                if (starBtn) {
+                                    starBtn.classList.toggle('active', applied.is_setlist);
+                                    starBtn.setAttribute('aria-pressed', String(applied.is_setlist));
+                                    starBtn.title = applied.is_setlist ? '셋리스트에서 제거' : '셋리스트에 추가';
+                                }
+                            }
+
+                            if (applied.updated_ts) {
+                                row.dataset.updated = String(applied.updated_ts);
+                            }
+
+                            const cb = row.querySelector('.song-select-cb');
+                            if (cb) cb.checked = false;
+                        });
+
+                        // Update top summary statistics bar immediately
+                        if (data.stats) {
+                            const totalEl = document.getElementById('stat-total-count');
+                            const sheetsEl = document.getElementById('stat-sheets-count');
+                            const readyEl = document.getElementById('stat-ready-count');
+                            const setlistEl = document.getElementById('stat-setlist-count');
+                            if (totalEl) totalEl.textContent = data.stats.total;
+                            if (sheetsEl) sheetsEl.textContent = data.stats.with_sheets;
+                            if (readyEl) readyEl.textContent = data.stats.ready;
+                            if (setlistEl) setlistEl.textContent = data.stats.setlist;
+                        }
+
+                        if (bulkStatusSelect) bulkStatusSelect.value = '';
+                        if (bulkCategorySelect) bulkCategorySelect.value = '';
+                        if (bulkSetlistSelect) bulkSetlistSelect.value = '';
+
+                        sortItems();
+                        applyFilters();
+                        syncBulkUI();
+                        showToast(data.message || `${data.updated_count}곡이 일괄 변경되었습니다.`);
+                    } catch (err) {
+                        showToast(err.message || '일괄 변경 실패', 'error');
+                    } finally {
+                        bulkApplyBtn.disabled = false;
+                    }
+                });
+            }
+
+            syncBulkUI();
+        }
     }
 
     /* ----------------------------------------------------------------------

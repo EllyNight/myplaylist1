@@ -1,10 +1,13 @@
+from functools import wraps
 import json
 import os
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.db.models import Count, F, Max
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import SongForm, is_allowed_sheet_file
@@ -16,6 +19,28 @@ def _is_ajax(request):
         request.headers.get('x-requested-with') == 'XMLHttpRequest'
         or 'application/json' in request.headers.get('accept', '')
     )
+
+
+def ajax_or_login_required(view_func):
+    """Return 403 JSON for unauthenticated AJAX requests; redirect via @login_required otherwise."""
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated and _is_ajax(request):
+            return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
+        return login_required(view_func)(request, *args, **kwargs)
+
+    return _wrapped
+
+
+def api_login_required(view_func):
+    """Always return 403 JSON when unauthenticated (for pure AJAX/Fetch endpoints)."""
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped
 
 
 def _save_uploaded_sheets(song, files, labels=None, fallback_label=''):
@@ -48,7 +73,6 @@ def _save_uploaded_sheets(song, files, labels=None, fallback_label=''):
         created.append(sheet)
 
     if created:
-        # Touch Song.updated_at so "최근 수정순" reflects newly added sheets
         song.save(update_fields=['updated_at'])
 
     return created, rejected
@@ -67,27 +91,28 @@ def _serialize_sheet(sheet):
     }
 
 
+def _get_playlist_stats():
+    return {
+        'total': Song.objects.count(),
+        'with_sheets': Song.objects.annotate(sc=Count('sheets')).filter(sc__gt=0).count(),
+        'ready': Song.objects.filter(status=Song.Status.READY).count(),
+        'setlist': Song.objects.filter(is_setlist=True).count(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Public Read-Only Views
+# ---------------------------------------------------------------------------
+
 def song_list(request):
     songs = (
         Song.objects.annotate(sheet_count=Count('sheets'))
         .order_by(F('number').asc(nulls_last=True), 'title', 'id')
     )
 
-    total_count = Song.objects.count()
-    with_sheets_count = (
-        Song.objects.annotate(sc=Count('sheets')).filter(sc__gt=0).count()
-    )
-    ready_count = Song.objects.filter(status=Song.Status.READY).count()
-    setlist_count = Song.objects.filter(is_setlist=True).count()
-
     context = {
         'songs': songs,
-        'stats': {
-            'total': total_count,
-            'with_sheets': with_sheets_count,
-            'ready': ready_count,
-            'setlist': setlist_count,
-        },
+        'stats': _get_playlist_stats(),
         'initial_filters': {
             'q': request.GET.get('q', '').strip(),
             'category': request.GET.get('category', 'ALL').upper(),
@@ -106,7 +131,6 @@ def song_detail(request, pk):
     song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
     sheets = list(song.sheets.all())
 
-    # Previous / Next song navigation based on default ordering
     ordered_ids = list(
         Song.objects.order_by(F('number').asc(nulls_last=True), 'title', 'id')
         .values_list('pk', flat=True)
@@ -134,6 +158,11 @@ def song_detail(request, pk):
     return render(request, 'playlist/song_detail.html', context)
 
 
+# ---------------------------------------------------------------------------
+# Admin-Only Song CRUD Views (@login_required)
+# ---------------------------------------------------------------------------
+
+@login_required
 def song_create(request):
     max_num = Song.objects.aggregate(m=Max('number'))['m'] or 0
     if request.method == 'POST':
@@ -171,6 +200,7 @@ def song_create(request):
     )
 
 
+@login_required
 def song_edit(request, pk):
     song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
     if request.method == 'POST':
@@ -210,6 +240,7 @@ def song_edit(request, pk):
     )
 
 
+@login_required
 def song_delete(request, pk):
     song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
     if request.method == 'POST':
@@ -224,6 +255,107 @@ def song_delete(request, pk):
     return render(request, 'playlist/song_confirm_delete.html', {'song': song})
 
 
+# ---------------------------------------------------------------------------
+# Admin-Only Bulk Update Endpoint
+# ---------------------------------------------------------------------------
+
+@ajax_or_login_required
+@require_POST
+def bulk_update_songs(request):
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 요청 형식입니다.'}, status=400)
+        raw_ids = payload.get('song_ids', [])
+        status_val = payload.get('status') or ''
+        category_val = payload.get('category') or ''
+        setlist_val = payload.get('setlist') or ''
+    else:
+        raw_ids = request.POST.getlist('song_ids')
+        status_val = request.POST.get('status', '')
+        category_val = request.POST.get('category', '')
+        setlist_val = request.POST.get('setlist', '')
+
+    song_ids = []
+    for raw_id in raw_ids:
+        try:
+            song_ids.append(int(raw_id))
+        except (TypeError, ValueError):
+            continue
+
+    if not song_ids:
+        return JsonResponse({'ok': False, 'error': '선택된 곡이 없습니다.'}, status=400)
+
+    update_fields = {}
+    applied = {}
+    changed_labels = []
+
+    valid_statuses = dict(Song.Status.choices)
+    if status_val:
+        if status_val not in valid_statuses:
+            return JsonResponse({'ok': False, 'error': '유효하지 않은 연습 상태입니다.'}, status=400)
+        update_fields['status'] = status_val
+        applied['status'] = status_val
+        applied['status_display'] = valid_statuses[status_val]
+        changed_labels.append('상태')
+
+    valid_categories = dict(Song.Category.choices)
+    if category_val:
+        if category_val not in valid_categories:
+            return JsonResponse({'ok': False, 'error': '유효하지 않은 카테고리입니다.'}, status=400)
+        update_fields['category'] = category_val
+        applied['category'] = category_val
+        applied['category_display'] = valid_categories[category_val]
+        changed_labels.append('카테고리')
+
+    if setlist_val in ('add', 'remove', 'true', 'false', True, False):
+        is_setlist = setlist_val in ('add', 'true', True)
+        update_fields['is_setlist'] = is_setlist
+        applied['is_setlist'] = is_setlist
+        changed_labels.append('셋리스트')
+
+    if not update_fields:
+        return JsonResponse({'ok': False, 'error': '변경할 항목을 하나 이상 선택해 주세요.'}, status=400)
+
+    now = timezone.now()
+    update_fields['updated_at'] = now
+    applied['updated_ts'] = int(now.timestamp())
+
+    target_qs = Song.objects.filter(id__in=song_ids)
+    matched_ids = list(target_qs.values_list('id', flat=True))
+    updated_count = target_qs.update(**update_fields)
+
+    if len(changed_labels) == 1 and changed_labels[0] == '상태':
+        toast_msg = f'{updated_count}곡의 상태가 "{applied["status_display"]}"(으)로 변경되었습니다.'
+    elif len(changed_labels) == 1 and changed_labels[0] == '카테고리':
+        toast_msg = f'{updated_count}곡의 카테고리가 "{applied["category_display"]}"(으)로 변경되었습니다.'
+    elif len(changed_labels) == 1 and changed_labels[0] == '셋리스트':
+        toast_msg = (
+            f'{updated_count}곡이 셋리스트에 추가되었습니다.'
+            if applied['is_setlist']
+            else f'{updated_count}곡이 셋리스트에서 해제되었습니다.'
+        )
+    else:
+        toast_msg = f'{updated_count}곡의 {", ".join(changed_labels)} 정보가 일괄 변경되었습니다.'
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'updated_count': updated_count,
+            'song_ids': matched_ids,
+            'applied': applied,
+            'stats': _get_playlist_stats(),
+            'message': toast_msg,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Admin-Only AJAX & Sheet Management Endpoints
+# ---------------------------------------------------------------------------
+
+@api_login_required
 @require_POST
 def toggle_setlist(request, pk):
     song = get_object_or_404(Song, pk=pk)
@@ -240,6 +372,7 @@ def toggle_setlist(request, pk):
     )
 
 
+@api_login_required
 @require_POST
 def quick_status(request, pk):
     song = get_object_or_404(Song, pk=pk)
@@ -269,6 +402,7 @@ def quick_status(request, pk):
     )
 
 
+@ajax_or_login_required
 @require_POST
 def sheet_upload(request, pk):
     song = get_object_or_404(Song, pk=pk)
@@ -310,6 +444,7 @@ def sheet_upload(request, pk):
     return redirect(request.POST.get('next') or song.get_absolute_url())
 
 
+@ajax_or_login_required
 @require_POST
 def sheet_update(request, sheet_id):
     sheet = get_object_or_404(SheetMusic, pk=sheet_id)
@@ -352,6 +487,7 @@ def sheet_update(request, sheet_id):
     return redirect(request.POST.get('next') or song.get_absolute_url())
 
 
+@ajax_or_login_required
 @require_POST
 def sheet_delete(request, sheet_id):
     sheet = get_object_or_404(SheetMusic, pk=sheet_id)

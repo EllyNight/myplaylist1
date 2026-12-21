@@ -1,5 +1,7 @@
+import json
 import tempfile
 
+from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -7,9 +9,18 @@ from django.urls import reverse
 
 from playlist.models import SheetMusic, Song
 
+User = get_user_model()
+
 
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class PlaylistAppTests(TestCase):
+    def setUp(self):
+        self.admin_user = User.objects.create_superuser(
+            username='admin',
+            email='admin@example.com',
+            password='strong-test-password-123',
+        )
+
     def test_seed_songs_command_idempotent(self):
         call_command('seed_songs')
         self.assertEqual(Song.objects.count(), 151)
@@ -25,7 +36,91 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(last.title, '恋')
         self.assertEqual(last.artist, '호시노 겐')
 
-    def test_song_crud_and_ajax_endpoints(self):
+    def test_anonymous_read_only_and_permission_blocks(self):
+        song = Song.objects.create(
+            number=1,
+            title='Lemon',
+            artist='Yonezu Kenshi',
+            is_setlist=True,
+        )
+        png_file = SimpleUploadedFile('score.png', b'\x89PNG\r\n\x1a\n', content_type='image/png')
+        sheet = SheetMusic.objects.create(song=song, label='피아노 솔로', file=png_file, order=1)
+
+        # Public read-only pages accessible
+        list_resp = self.client.get(reverse('playlist:song_list'))
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, '관리자 로그인')
+        self.assertNotContains(list_resp, '새 곡 추가')
+        self.assertNotContains(list_resp, 'bulk-action-bar')
+        self.assertNotContains(list_resp, 'song-select-cb')
+        self.assertNotContains(list_resp, 'data-toggle-setlist')
+
+        detail_resp = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, '인라인 악보 뷰어')
+        self.assertContains(detail_resp, '셋리스트 선정됨')
+        self.assertNotContains(detail_resp, 'sheet-upload-section')
+        self.assertNotContains(detail_resp, 'open-delete-song-modal')
+        self.assertNotContains(detail_resp, 'data-toggle-setlist')
+
+        # Direct edit URLs redirect to /login/
+        for url in [
+            reverse('playlist:song_create'),
+            reverse('playlist:song_edit', args=[song.pk]),
+            reverse('playlist:song_delete', args=[song.pk]),
+        ]:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302)
+            self.assertTrue(resp.url.startswith('/login/'))
+
+        # Non-AJAX POST to sheet upload / bulk update redirects to /login/
+        for url in [
+            reverse('playlist:sheet_upload', args=[song.pk]),
+            reverse('playlist:sheet_update', args=[sheet.pk]),
+            reverse('playlist:sheet_delete', args=[sheet.pk]),
+            reverse('playlist:bulk_update_songs'),
+        ]:
+            resp = self.client.post(url)
+            self.assertEqual(resp.status_code, 302)
+            self.assertTrue(resp.url.startswith('/login/'))
+
+        # AJAX / Fetch API requests return 403 JSON instead of login HTML redirect
+        for url in [
+            reverse('playlist:toggle_setlist', args=[song.pk]),
+            reverse('playlist:quick_status', args=[song.pk]),
+            reverse('playlist:bulk_update_songs'),
+            reverse('playlist:sheet_update', args=[sheet.pk]),
+            reverse('playlist:sheet_delete', args=[sheet.pk]),
+        ]:
+            resp = self.client.post(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+            self.assertEqual(resp.status_code, 403)
+            self.assertEqual(resp.json()['error'], '로그인이 필요합니다.')
+
+        # Toggle setlist even without AJAX header returns 403 JSON
+        plain_toggle = self.client.post(reverse('playlist:toggle_setlist', args=[song.pk]))
+        self.assertEqual(plain_toggle.status_code, 403)
+        self.assertEqual(plain_toggle.json()['error'], '로그인이 필요합니다.')
+
+    def test_login_logout_and_authenticated_crud(self):
+        # Login page renders
+        login_get = self.client.get(reverse('playlist:login'))
+        self.assertEqual(login_get.status_code, 200)
+        self.assertContains(login_get, '관리자 로그인')
+
+        # Log in via POST
+        login_post = self.client.post(
+            reverse('playlist:login'),
+            {'username': 'admin', 'password': 'strong-test-password-123'},
+        )
+        self.assertRedirects(login_post, '/')
+
+        # Navbar shows admin controls after login
+        list_resp = self.client.get(reverse('playlist:song_list'))
+        self.assertContains(list_resp, '새 곡 추가')
+        self.assertContains(list_resp, '로그아웃')
+        self.assertContains(list_resp, 'bulk-action-bar')
+        self.assertNotContains(list_resp, '관리자 로그인')
+
         # Create song
         create_resp = self.client.post(
             reverse('playlist:song_create'),
@@ -47,11 +142,10 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(song.bpm, 124)
         self.assertTrue(song.is_setlist)
 
-        # List and detail views
-        self.assertEqual(self.client.get(reverse('playlist:song_list')).status_code, 200)
+        # Detail view shows admin upload section
         detail_resp = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertContains(detail_resp, '테스트 곡')
+        self.assertContains(detail_resp, 'sheet-upload-section')
 
         # AJAX toggle setlist
         toggle_resp = self.client.post(
@@ -88,7 +182,15 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(del_resp.status_code, 302)
         self.assertFalse(Song.objects.filter(pk=song.pk).exists())
 
+        # Django 5.x POST logout works
+        logout_resp = self.client.post(reverse('playlist:logout'))
+        self.assertRedirects(logout_resp, '/')
+
+        # After logout, edit route redirects to login again
+        self.assertEqual(self.client.get(reverse('playlist:song_create')).status_code, 302)
+
     def test_sheet_music_upload_update_delete_and_type_helpers(self):
+        self.client.force_login(self.admin_user)
         song = Song.objects.create(title='Lemon', artist='Yonezu Kenshi', number=54)
         pdf_file = SimpleUploadedFile('lemon_score.pdf', b'%PDF-1.4 test', content_type='application/pdf')
         png_file = SimpleUploadedFile('lemon_chords.png', b'\x89PNG\r\n\x1a\n', content_type='image/png')
@@ -126,3 +228,57 @@ class PlaylistAppTests(TestCase):
         )
         self.assertEqual(delete_resp.status_code, 200)
         self.assertEqual(song.sheets.count(), 1)
+
+    def test_bulk_update_songs_updates_db_and_stats(self):
+        self.client.force_login(self.admin_user)
+        s1 = Song.objects.create(number=1, title='곡1', artist='A', status=Song.Status.PRACTICING, category=Song.Category.BOTH, is_setlist=False)
+        s2 = Song.objects.create(number=2, title='곡2', artist='B', status=Song.Status.PLANNED, category=Song.Category.BOTH, is_setlist=False)
+        s3 = Song.objects.create(number=3, title='곡3', artist='C', status=Song.Status.PRACTICING, category=Song.Category.BAND, is_setlist=False)
+
+        # Bulk update s1 & s2 status -> READY, category -> PIANO, setlist -> add
+        resp = self.client.post(
+            reverse('playlist:bulk_update_songs'),
+            data=json.dumps({
+                'song_ids': [s1.pk, s2.pk],
+                'status': Song.Status.READY,
+                'category': Song.Category.PIANO,
+                'setlist': 'add',
+            }),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['updated_count'], 2)
+        self.assertEqual(data['stats']['ready'], 2)
+        self.assertEqual(data['stats']['setlist'], 2)
+
+        s1.refresh_from_db()
+        s2.refresh_from_db()
+        s3.refresh_from_db()
+        self.assertEqual(s1.status, Song.Status.READY)
+        self.assertEqual(s1.category, Song.Category.PIANO)
+        self.assertTrue(s1.is_setlist)
+        self.assertEqual(s2.status, Song.Status.READY)
+        self.assertEqual(s2.category, Song.Category.PIANO)
+        self.assertTrue(s2.is_setlist)
+        # Unselected song s3 remains unchanged
+        self.assertEqual(s3.status, Song.Status.PRACTICING)
+        self.assertEqual(s3.category, Song.Category.BAND)
+        self.assertFalse(s3.is_setlist)
+
+        # Bulk remove setlist on s1 only
+        resp2 = self.client.post(
+            reverse('playlist:bulk_update_songs'),
+            data=json.dumps({
+                'song_ids': [s1.pk],
+                'setlist': 'remove',
+            }),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(resp2.json()['stats']['setlist'], 1)
+        s1.refresh_from_db()
+        self.assertFalse(s1.is_setlist)

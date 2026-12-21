@@ -35,12 +35,16 @@
                 {% if sheets %}
                 <span class="badge badge-sheet">악보 {{ sheets|length }}개</span>
                 {% endif %}
+                {% if not user.is_authenticated and song.is_setlist %}
+                <span class="badge badge-setlist-readonly">★ 셋리스트 선정됨</span>
+                {% endif %}
             </div>
             <h1 class="detail-title">{{ song.title }}</h1>
             <p class="detail-artist">{{ song.artist }}</p>
         </div>
 
         <div class="detail-hero-actions">
+            {% if user.is_authenticated %}
             <button
                 type="button"
                 class="btn {% if song.is_setlist %}btn-amber{% else %}btn-secondary{% endif %}"
@@ -52,6 +56,7 @@
                 </svg>
                 <span data-setlist-label>{% if song.is_setlist %}셋리스트 선정됨{% else %}셋리스트 추가{% endif %}</span>
             </button>
+            {% endif %}
 
             {% if sheets %}
             <button type="button" class="btn btn-primary" data-open-performance="0">
@@ -65,8 +70,10 @@
             </button>
             {% endif %}
 
+            {% if user.is_authenticated %}
             <a href="{% url 'playlist:song_edit' song.pk %}" class="btn btn-secondary">수정</a>
             <button type="button" id="open-delete-song-modal" class="btn btn-danger">삭제</button>
+            {% endif %}
         </div>
     </div>
 
@@ -82,13 +89,17 @@
         </div>
 
         <div class="meta-tile">
-            <div class="meta-tile-label">연습 상태 (빠른 변경)</div>
+            <div class="meta-tile-label">연습 상태{% if user.is_authenticated %} (빠른 변경){% endif %}</div>
             <div class="meta-tile-value">
+                {% if user.is_authenticated %}
                 <select class="status-quick-select" data-quick-status-url="{% url 'playlist:quick_status' song.pk %}" aria-label="연습 상태 변경">
                     {% for value, label in statuses %}
                     <option value="{{ value }}" {% if song.status == value %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
                 </select>
+                {% else %}
+                <span>{{ song.get_status_display }}</span>
+                {% endif %}
             </div>
         </div>
 
@@ -121,13 +132,15 @@
         </div>
         {% if song.memo %}
         <p class="memo-content">{{ song.memo }}</p>
-        {% else %}
+        {% elif user.is_authenticated %}
         <p class="memo-empty">아직 작성된 연주 메모가 없습니다. '수정' 버튼을 눌러 코드 진행이나 합주 포인트를 기록해 보세요.</p>
+        {% else %}
+        <p class="memo-empty">등록된 연주 메모가 없습니다.</p>
         {% endif %}
     </div>
 </section>
 
-<!-- Inline Sheet Music Viewer Section -->
+<!-- Inline Sheet Music Viewer Section (Public Read-Only + Performance Mode) -->
 <section class="glass-card sheet-section" id="sheet-viewer-section">
     <div class="section-header">
         <h2 class="section-title">
@@ -153,7 +166,9 @@
                 연주 모드 (전체화면 집중 보기)
             </button>
             {% endif %}
+            {% if user.is_authenticated %}
             <a href="#sheet-upload-section" class="btn btn-emerald btn-sm">+ 악보 추가</a>
+            {% endif %}
         </div>
     </div>
 
@@ -217,12 +232,15 @@
     {% else %}
         <div class="sheet-empty-viewer">
             <p style="margin: 0 0 8px; font-weight: 600; color: var(--text-primary);">등록된 악보가 아직 없습니다</p>
+            {% if user.is_authenticated %}
             <p style="margin: 0; font-size: 0.86rem;">아래 업로드 영역에 PDF 또는 이미지 악보(PNG, JPG, WEBP)를 드래그 앤 드롭하여 바로 추가하세요.</p>
+            {% endif %}
         </div>
     {% endif %}
 </section>
 
-<!-- Direct Sheet Upload & Management Section -->
+{% if user.is_authenticated %}
+<!-- Direct Sheet Upload & Management Section (Admin Only) -->
 <section class="glass-card sheet-section" id="sheet-upload-section">
     <div class="section-header">
         <h2 class="section-title">
@@ -309,6 +327,7 @@
     </div>
     {% endif %}
 </section>
+{% endif %}
 
 <!-- Serialized Sheet Data for Lightbox & Performance Mode -->
 {{ sheets_json_data|json_script:"song-sheets-data" }}
@@ -367,7 +386,8 @@
     <button type="button" id="perf-next" class="perf-nav-btn next" aria-label="다음 악보">&rsaquo;</button>
 </div>
 
-<!-- Delete Song Confirmation Modal -->
+{% if user.is_authenticated %}
+<!-- Delete Song Confirmation Modal (Admin Only) -->
 <div id="delete-song-backdrop" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-song-title">
     <div class="glass-card confirm-dialog">
         <h3 id="delete-song-title">곡을 삭제하시겠습니까?</h3>
@@ -381,4 +401,5 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}
