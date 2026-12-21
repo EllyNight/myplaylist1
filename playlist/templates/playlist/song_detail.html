@@ -30,7 +30,9 @@
                 {% if song.number %}
                 <span class="detail-number-pill">#{{ song.number|stringformat:"03d" }}</span>
                 {% endif %}
-                <span class="badge badge-cat-{{ song.category }}">{{ song.get_category_display }}</span>
+                {% for code, label in song.category_badges %}
+                <span class="badge badge-cat-{{ code }}">{{ label }}</span>
+                {% endfor %}
                 <span id="detail-status-badge" class="badge badge-status-{{ song.status }}">{{ song.get_status_display }}</span>
                 {% if sheets %}
                 <span class="badge badge-sheet">악보 {{ sheets|length }}개</span>

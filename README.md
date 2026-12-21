@@ -78,10 +78,11 @@ work5/
 │   ├── admin.py                      # SongAdmin(SheetMusicInline 포함), SheetMusicAdmin
 │   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
 │   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안 자동화 테스트 (8개)
+│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리 테스트 (9개)
 │   ├── migrations/
 │   │   ├── 0001_initial.py           # Song, SheetMusic 초기 마이그레이션
-│   │   └── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
+│   │   ├── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
+│   │   └── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
 │   ├── management/commands/
 │   │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
 │   ├── templates/playlist/
@@ -111,7 +112,7 @@ erDiagram
         PositiveIntegerField number "곡 번호 (nullable)"
         CharField title "노래 제목"
         CharField artist "아티스트"
-        CharField category "PIANO | BAND | BOTH | VOCAL"
+        CharField category "PIANO | BAND | BOTH | VOCAL | PIANO_VOCAL | BAND_VOCAL | ALL"
         CharField status "READY | PRACTICING | PLANNED"
         CharField song_key "연주 키 (예: 원키, +2키, Cm)"
         PositiveIntegerField bpm "템포 BPM (nullable)"
@@ -191,7 +192,7 @@ erDiagram
 - 각 곡 항목(`<article class="song-item">`)에 `data-song-id`, `data-number`, `data-title`, `data-artist`, `data-category`, `data-status`, `data-sheets`, `data-setlist`, `data-updated` 속성을 부여합니다.
 - [app.js](playlist/static/playlist/js/app.js)가 이 속성을 읽어 **서버 재요청 없이 즉시** 다음 기능을 수행합니다.
   - 곡 제목/아티스트 실시간 검색
-  - 카테고리(`전체` / `Piano` / `Band` / `Vocal`), 토글(`악보 있음` / `셋리스트만 보기`), 연습 상태별 필터 조합
+  - 카테고리(`전체` / `Piano` / `Band` / `Vocal` — **중복 토글 지원**, 예: `Piano` + `Vocal` 동시 선택 시 둘 다 포함한 곡 필터링), 토글(`악보 있음` / `셋리스트만 보기`), 연습 상태별 필터 조합
   - 정렬(`번호순` / `제목순` / `아티스트순` / `최근 수정순`)
   - URL 쿼리 파라미터 동기화(`history.replaceState`) 및 통계 카드 클릭 숏컷
   - 리스트형 / 카드형 보기 전환 (`localStorage`의 `pb_playlist_view` 키에 저장)

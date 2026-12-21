@@ -11,6 +11,13 @@ from .models import (
 
 
 class SongForm(forms.ModelForm):
+    category_parts = forms.MultipleChoiceField(
+        choices=Song.PART_CHOICES,
+        widget=forms.CheckboxSelectMultiple(attrs={'class': 'part-checkbox-input'}),
+        required=False,
+        label='연주 파트 (중복 선택 가능)',
+    )
+
     class Meta:
         model = Song
         fields = [
@@ -78,6 +85,36 @@ class SongForm(forms.ModelForm):
             ),
             'is_setlist': forms.CheckboxInput(attrs={'class': 'form-checkbox'}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['category'].required = False
+        if self.instance and self.instance.pk:
+            self.fields['category_parts'].initial = self.instance.category_parts
+        else:
+            self.fields['category_parts'].initial = ['PIANO', 'BAND']
+
+    def clean(self):
+        cleaned_data = super().clean()
+        parts = cleaned_data.get('category_parts') or []
+        legacy_category = cleaned_data.get('category')
+
+        if parts:
+            resolved = Song.category_from_parts(parts)
+            if not resolved:
+                self.add_error('category_parts', '유효한 연주 파트를 선택해 주세요.')
+            else:
+                cleaned_data['category'] = resolved
+        elif legacy_category:
+            # 기존 단일 category POST 요청 호환
+            cleaned_data['category'] = legacy_category
+        else:
+            self.add_error(
+                'category_parts',
+                '최소 하나의 연주 파트(Piano, Band, Vocal)를 선택해 주세요.',
+            )
+
+        return cleaned_data
 
 
 class SheetMusicUpdateForm(forms.ModelForm):

@@ -712,6 +712,83 @@ button, input, select, textarea {
     color: #C4B5FD;
 }
 
+.badge-cat-PIANO_VOCAL,
+.badge-cat-BAND_VOCAL,
+.badge-cat-ALL {
+    background: rgba(99, 102, 241, 0.16);
+    border-color: rgba(167, 139, 250, 0.38);
+    color: #DDD6FE;
+}
+
+.song-cat-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+/* Multi-select Part Checkbox Pills (Song Form) */
+.part-checkbox-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.part-checkbox-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: all var(--transition);
+}
+
+.part-checkbox-pill:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.part-checkbox-pill .part-checkbox-input {
+    width: 17px;
+    height: 17px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--accent-indigo);
+}
+
+.part-checkbox-pill:has(.part-checkbox-input:checked) {
+    color: #FFFFFF;
+    border-color: var(--accent-indigo);
+    background: var(--indigo-bg);
+    box-shadow: 0 0 14px rgba(99, 102, 241, 0.22);
+}
+
+.part-pill-PIANO:has(.part-checkbox-input:checked) {
+    border-color: rgba(56, 189, 248, 0.6);
+    background: rgba(56, 189, 248, 0.16);
+    color: #BAE6FD;
+}
+
+.part-pill-BAND:has(.part-checkbox-input:checked) {
+    border-color: rgba(244, 63, 94, 0.55);
+    background: rgba(244, 63, 94, 0.15);
+    color: #FECDD3;
+}
+
+.part-pill-VOCAL:has(.part-checkbox-input:checked) {
+    border-color: rgba(167, 139, 250, 0.6);
+    background: rgba(167, 139, 250, 0.17);
+    color: #DDD6FE;
+}
+
 .badge-status-READY {
     background: var(--emerald-bg);
     border-color: var(--emerald-border);

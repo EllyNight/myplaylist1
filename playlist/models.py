@@ -33,6 +33,35 @@ class Song(models.Model):
         BAND = 'BAND', 'Band'
         BOTH = 'BOTH', 'Piano & Band'
         VOCAL = 'VOCAL', 'Vocal'
+        PIANO_VOCAL = 'PIANO_VOCAL', 'Piano + Vocal'
+        BAND_VOCAL = 'BAND_VOCAL', 'Band + Vocal'
+        ALL = 'ALL', 'Piano & Band + Vocal'
+
+    PART_CHOICES = [
+        ('PIANO', 'Piano'),
+        ('BAND', 'Band'),
+        ('VOCAL', 'Vocal'),
+    ]
+
+    CATEGORY_PARTS_MAP = {
+        Category.PIANO: ['PIANO'],
+        Category.BAND: ['BAND'],
+        Category.BOTH: ['PIANO', 'BAND'],
+        Category.VOCAL: ['VOCAL'],
+        Category.PIANO_VOCAL: ['PIANO', 'VOCAL'],
+        Category.BAND_VOCAL: ['BAND', 'VOCAL'],
+        Category.ALL: ['PIANO', 'BAND', 'VOCAL'],
+    }
+
+    PARTS_TO_CATEGORY_MAP = {
+        frozenset({'PIANO'}): Category.PIANO,
+        frozenset({'BAND'}): Category.BAND,
+        frozenset({'PIANO', 'BAND'}): Category.BOTH,
+        frozenset({'VOCAL'}): Category.VOCAL,
+        frozenset({'PIANO', 'VOCAL'}): Category.PIANO_VOCAL,
+        frozenset({'BAND', 'VOCAL'}): Category.BAND_VOCAL,
+        frozenset({'PIANO', 'BAND', 'VOCAL'}): Category.ALL,
+    }
 
     class Status(models.TextChoices):
         READY = 'READY', '완곡 가능'
@@ -48,7 +77,7 @@ class Song(models.Model):
     title = models.CharField(max_length=200, verbose_name='노래 제목')
     artist = models.CharField(max_length=200, verbose_name='아티스트')
     category = models.CharField(
-        max_length=10,
+        max_length=20,
         choices=Category.choices,
         default=Category.BOTH,
         verbose_name='연주 파트',
@@ -98,6 +127,39 @@ class Song(models.Model):
 
     def get_absolute_url(self):
         return reverse('playlist:song_detail', kwargs={'pk': self.pk})
+
+    @classmethod
+    def category_from_parts(cls, parts):
+        """선택된 파트 목록(PIANO/BAND/VOCAL)을 대응하는 Category 코드로 변환합니다."""
+        valid = {'PIANO', 'BAND', 'VOCAL'}
+        selected = frozenset(p.upper() for p in parts if p and p.upper() in valid)
+        return cls.PARTS_TO_CATEGORY_MAP.get(selected)
+
+    @classmethod
+    def badges_for_category(cls, category_code):
+        """카테고리 코드에 대한 화면 표시용 (css_code, label) 배지 리스트를 반환합니다."""
+        mapping = {
+            cls.Category.PIANO: [('PIANO', 'Piano')],
+            cls.Category.BAND: [('BAND', 'Band')],
+            cls.Category.BOTH: [('BOTH', 'Piano & Band')],
+            cls.Category.VOCAL: [('VOCAL', 'Vocal')],
+            cls.Category.PIANO_VOCAL: [('PIANO', 'Piano'), ('VOCAL', 'Vocal')],
+            cls.Category.BAND_VOCAL: [('BAND', 'Band'), ('VOCAL', 'Vocal')],
+            cls.Category.ALL: [('BOTH', 'Piano & Band'), ('VOCAL', 'Vocal')],
+        }
+        return mapping.get(category_code, [('BOTH', 'Piano & Band')])
+
+    @property
+    def category_parts(self):
+        return list(self.CATEGORY_PARTS_MAP.get(self.category, ['PIANO', 'BAND']))
+
+    @property
+    def category_parts_csv(self):
+        return ','.join(self.category_parts)
+
+    @property
+    def category_badges(self):
+        return self.badges_for_category(self.category)
 
 
 class SheetMusic(models.Model):

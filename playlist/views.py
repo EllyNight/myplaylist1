@@ -308,6 +308,11 @@ def bulk_update_songs(request):
         update_fields['category'] = category_val
         applied['category'] = category_val
         applied['category_display'] = valid_categories[category_val]
+        applied['category_parts'] = ','.join(Song.CATEGORY_PARTS_MAP.get(category_val, ['PIANO', 'BAND']))
+        applied['category_badges'] = [
+            {'code': code, 'label': label}
+            for code, label in Song.badges_for_category(category_val)
+        ]
         changed_labels.append('카테고리')
 
     if setlist_val in ('add', 'remove', 'true', 'false', True, False):

@@ -43,9 +43,18 @@
                 {% for error in form.number.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
             </div>
 
-            <div class="form-group">
-                <label class="form-label" for="{{ form.category.id_for_label }}">연주 파트 (카테고리)</label>
-                {{ form.category }}
+            <div class="form-group full-width">
+                <label class="form-label">연주 파트 (카테고리 &middot; 중복 선택 가능) *</label>
+                <div class="part-checkbox-group" role="group" aria-label="연주 파트 중복 선택">
+                    {% for choice in form.category_parts %}
+                    <label class="part-checkbox-pill part-pill-{{ choice.data.value }}">
+                        {{ choice.tag }}
+                        <span>{{ choice.choice_label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <span class="form-help">Piano, Band, Vocal 파트를 자유롭게 중복 선택할 수 있습니다. (예: Piano + Vocal, Band + Vocal, 모두 선택)</span>
+                {% for error in form.category_parts.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
                 {% for error in form.category.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
             </div>
 

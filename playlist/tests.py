@@ -421,3 +421,93 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(resp_post.status_code, 200)
         self.assertContains(resp_post, '지원하지 않는 파일 형식')
         self.assertEqual(song.sheets.count(), 0)
+
+    def test_multi_category_selection_badges_and_bulk_update(self):
+        self.client.force_login(self.admin_user)
+
+        # Create song with Piano + Vocal
+        resp_pv = self.client.post(
+            reverse('playlist:song_create'),
+            {
+                'number': 301,
+                'title': '피아노보컬 곡',
+                'artist': '아티스트1',
+                'category_parts': ['PIANO', 'VOCAL'],
+                'status': Song.Status.PRACTICING,
+            },
+        )
+        self.assertEqual(resp_pv.status_code, 302)
+        pv_song = Song.objects.get(title='피아노보컬 곡')
+        self.assertEqual(pv_song.category, Song.Category.PIANO_VOCAL)
+        self.assertEqual(pv_song.category_parts_csv, 'PIANO,VOCAL')
+        self.assertEqual(pv_song.category_badges, [('PIANO', 'Piano'), ('VOCAL', 'Vocal')])
+
+        # List & detail pages render both badges
+        list_resp = self.client.get(reverse('playlist:song_list'))
+        self.assertContains(list_resp, 'data-category-parts="PIANO,VOCAL"')
+        detail_resp = self.client.get(reverse('playlist:song_detail', args=[pv_song.pk]))
+        self.assertContains(detail_resp, 'badge-cat-PIANO')
+        self.assertContains(detail_resp, 'badge-cat-VOCAL')
+
+        # Edit song to Band + Vocal
+        self.client.post(
+            reverse('playlist:song_edit', args=[pv_song.pk]),
+            {
+                'number': 301,
+                'title': '피아노보컬 곡',
+                'artist': '아티스트1',
+                'category_parts': ['BAND', 'VOCAL'],
+                'status': Song.Status.READY,
+            },
+        )
+        pv_song.refresh_from_db()
+        self.assertEqual(pv_song.category, Song.Category.BAND_VOCAL)
+        self.assertEqual(pv_song.category_parts_csv, 'BAND,VOCAL')
+
+        # Edit song to Piano + Band + Vocal (ALL)
+        self.client.post(
+            reverse('playlist:song_edit', args=[pv_song.pk]),
+            {
+                'number': 301,
+                'title': '피아노보컬 곡',
+                'artist': '아티스트1',
+                'category_parts': ['PIANO', 'BAND', 'VOCAL'],
+                'status': Song.Status.READY,
+            },
+        )
+        pv_song.refresh_from_db()
+        self.assertEqual(pv_song.category, Song.Category.ALL)
+        self.assertEqual(pv_song.category_parts_csv, 'PIANO,BAND,VOCAL')
+        self.assertEqual(pv_song.category_badges, [('BOTH', 'Piano & Band'), ('VOCAL', 'Vocal')])
+
+        # Submitting no category parts or legacy category shows Korean error
+        bad_resp = self.client.post(
+            reverse('playlist:song_create'),
+            {
+                'number': 302,
+                'title': '카테고리 없음',
+                'artist': '테스터',
+                'status': Song.Status.PLANNED,
+            },
+        )
+        self.assertEqual(bad_resp.status_code, 200)
+        self.assertContains(bad_resp, '최소 하나의 연주 파트')
+
+        # Bulk update to PIANO_VOCAL returns parts and badges JSON
+        bulk_resp = self.client.post(
+            reverse('playlist:bulk_update_songs'),
+            data=json.dumps({
+                'song_ids': [pv_song.pk],
+                'category': Song.Category.PIANO_VOCAL,
+            }),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(bulk_resp.status_code, 200)
+        applied = bulk_resp.json()['applied']
+        self.assertEqual(applied['category'], 'PIANO_VOCAL')
+        self.assertEqual(applied['category_parts'], 'PIANO,VOCAL')
+        self.assertEqual(
+            applied['category_badges'],
+            [{'code': 'PIANO', 'label': 'Piano'}, {'code': 'VOCAL', 'label': 'Vocal'}],
+        )

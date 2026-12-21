@@ -150,9 +150,19 @@
         const resetFiltersBtn = document.getElementById('reset-filters-btn');
         const viewButtons = document.querySelectorAll('[data-view-mode]');
 
+        const validParts = ['PIANO', 'BAND', 'VOCAL'];
+        const rawInitCat = (songsContainer.dataset.initCategory || 'ALL').toUpperCase();
+        const initCategories =
+            rawInitCat && rawInitCat !== 'ALL'
+                ? rawInitCat
+                      .split(',')
+                      .map((c) => c.trim())
+                      .filter((c) => validParts.includes(c))
+                : [];
+
         const state = {
             q: (songsContainer.dataset.initQ || '').trim(),
-            category: songsContainer.dataset.initCategory || 'ALL',
+            categories: initCategories,
             status: songsContainer.dataset.initStatus || 'ALL',
             hasSheets: songsContainer.dataset.initHasSheets === '1',
             setlistOnly: songsContainer.dataset.initSetlist === '1',
@@ -176,7 +186,12 @@
 
         function syncChipUI() {
             document.querySelectorAll('[data-filter-category]').forEach((chip) => {
-                chip.classList.toggle('active', chip.dataset.filterCategory === state.category);
+                const val = chip.dataset.filterCategory;
+                if (val === 'ALL') {
+                    chip.classList.toggle('active', state.categories.length === 0);
+                } else {
+                    chip.classList.toggle('active', state.categories.includes(val));
+                }
             });
             document.querySelectorAll('[data-filter-status]').forEach((chip) => {
                 chip.classList.toggle('active', chip.dataset.filterStatus === state.status);
@@ -221,11 +236,13 @@
             songsContainer.appendChild(frag);
         }
 
-        function matchesCategory(itemCat, selectedCat) {
-            if (selectedCat === 'ALL') return true;
-            if (selectedCat === 'PIANO') return itemCat === 'PIANO' || itemCat === 'BOTH';
-            if (selectedCat === 'BAND') return itemCat === 'BAND' || itemCat === 'BOTH';
-            return itemCat === selectedCat;
+        function matchesCategory(itemPartsCsv, selectedCats) {
+            if (!selectedCats.length) return true;
+            const itemParts = (itemPartsCsv || '')
+                .split(',')
+                .map((p) => p.trim())
+                .filter(Boolean);
+            return selectedCats.every((part) => itemParts.includes(part));
         }
 
         function applyFilters() {
@@ -237,14 +254,14 @@
             items.forEach((item) => {
                 const title = (item.dataset.title || '').toLowerCase();
                 const artist = (item.dataset.artist || '').toLowerCase();
-                const cat = item.dataset.category || '';
+                const catParts = item.dataset.categoryParts || item.dataset.category || '';
                 const status = item.dataset.status || '';
                 const sheetCount = Number(item.dataset.sheets || 0);
                 const isSetlist = item.dataset.setlist === '1';
 
                 let show = true;
                 if (query && !title.includes(query) && !artist.includes(query)) show = false;
-                if (show && !matchesCategory(cat, state.category)) show = false;
+                if (show && !matchesCategory(catParts, state.categories)) show = false;
                 if (show && state.status !== 'ALL' && status !== state.status) show = false;
                 if (show && state.hasSheets && sheetCount === 0) show = false;
                 if (show && state.setlistOnly && !isSetlist) show = false;
@@ -263,7 +280,7 @@
             // Sync URL query params cleanly
             const params = new URLSearchParams();
             if (state.q) params.set('q', state.q);
-            if (state.category !== 'ALL') params.set('category', state.category);
+            if (state.categories.length > 0) params.set('category', state.categories.join(','));
             if (state.status !== 'ALL') params.set('status', state.status);
             if (state.hasSheets) params.set('has_sheets', '1');
             if (state.setlistOnly) params.set('setlist', '1');
@@ -303,7 +320,14 @@
 
         document.querySelectorAll('[data-filter-category]').forEach((chip) => {
             chip.addEventListener('click', () => {
-                state.category = chip.dataset.filterCategory;
+                const val = chip.dataset.filterCategory;
+                if (val === 'ALL') {
+                    state.categories = [];
+                } else if (state.categories.includes(val)) {
+                    state.categories = state.categories.filter((c) => c !== val);
+                } else {
+                    state.categories = [...state.categories, val];
+                }
                 applyFilters();
             });
         });
@@ -328,7 +352,7 @@
         document.querySelectorAll('[data-stat-shortcut]').forEach((card) => {
             card.addEventListener('click', () => {
                 const action = card.dataset.statShortcut;
-                state.category = 'ALL';
+                state.categories = [];
                 state.status = 'ALL';
                 state.hasSheets = false;
                 state.setlistOnly = false;
@@ -342,7 +366,7 @@
         if (resetFiltersBtn) {
             resetFiltersBtn.addEventListener('click', () => {
                 state.q = '';
-                state.category = 'ALL';
+                state.categories = [];
                 state.status = 'ALL';
                 state.hasSheets = false;
                 state.setlistOnly = false;
@@ -586,10 +610,18 @@
 
                             if (applied.category) {
                                 row.dataset.category = applied.category;
-                                const catBadge = row.querySelector('[data-badge-category]');
-                                if (catBadge) {
-                                    catBadge.className = `badge badge-cat-${applied.category}`;
-                                    catBadge.textContent = applied.category_display;
+                                if (applied.category_parts) {
+                                    row.dataset.categoryParts = applied.category_parts;
+                                }
+                                const catGroup = row.querySelector('[data-badge-category-group]');
+                                if (catGroup && Array.isArray(applied.category_badges)) {
+                                    catGroup.innerHTML = '';
+                                    applied.category_badges.forEach((b) => {
+                                        const span = document.createElement('span');
+                                        span.className = `badge badge-cat-${b.code}`;
+                                        span.textContent = b.label;
+                                        catGroup.appendChild(span);
+                                    });
                                 }
                             }
 

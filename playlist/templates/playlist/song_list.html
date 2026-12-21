@@ -185,6 +185,7 @@
         data-title="{{ song.title }}"
         data-artist="{{ song.artist }}"
         data-category="{{ song.category }}"
+        data-category-parts="{{ song.category_parts_csv }}"
         data-status="{{ song.status }}"
         data-sheets="{{ song.sheet_count }}"
         data-setlist="{% if song.is_setlist %}1{% else %}0{% endif %}"
@@ -237,7 +238,11 @@
         </a>
 
         <div class="song-badges">
-            <span class="badge badge-cat-{{ song.category }}" data-badge-category>{{ song.get_category_display }}</span>
+            <span class="song-cat-badges" data-badge-category-group>
+                {% for code, label in song.category_badges %}
+                <span class="badge badge-cat-{{ code }}">{{ label }}</span>
+                {% endfor %}
+            </span>
             <span class="badge badge-status-{{ song.status }}" data-badge-status>{{ song.get_status_display }}</span>
             {% if song.sheet_count > 0 %}
             <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">
