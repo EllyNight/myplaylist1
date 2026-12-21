@@ -1,0 +1,241 @@
+{% extends "playlist/base.html" %}
+
+{% block title %}Piano/Band Playlist — 연주 아카이브{% endblock %}
+
+{% block content %}
+<!-- Top Summary Stats Bar -->
+<section class="stats-grid" aria-label="플레이리스트 요약 통계">
+    <button type="button" class="stat-card stat-total" data-stat-shortcut="all" title="전체 곡 보기">
+        <div>
+            <div class="stat-label">전체 곡 수</div>
+            <div class="stat-value">{{ stats.total }}</div>
+        </div>
+        <div class="stat-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 18V5l12-2v13"/>
+                <circle cx="6" cy="18" r="3"/>
+                <circle cx="18" cy="16" r="3"/>
+            </svg>
+        </div>
+    </button>
+
+    <button type="button" class="stat-card stat-sheets" data-stat-shortcut="sheets" title="악보 보유 곡만 보기">
+        <div>
+            <div class="stat-label">악보 보유 곡</div>
+            <div class="stat-value">{{ stats.with_sheets }}</div>
+        </div>
+        <div class="stat-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="8" y1="13" x2="16" y2="13"/>
+                <line x1="8" y1="17" x2="13" y2="17"/>
+            </svg>
+        </div>
+    </button>
+
+    <button type="button" class="stat-card stat-ready" data-stat-shortcut="ready" title="완곡 가능 곡만 보기">
+        <div>
+            <div class="stat-label">완곡 가능</div>
+            <div class="stat-value">{{ stats.ready }}</div>
+        </div>
+        <div class="stat-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                <polyline points="22 4 12 14.01 9 11.01"/>
+            </svg>
+        </div>
+    </button>
+
+    <button type="button" class="stat-card stat-setlist" data-stat-shortcut="setlist" title="셋리스트 선정 곡만 보기">
+        <div>
+            <div class="stat-label">셋리스트 선정</div>
+            <div class="stat-value" id="stat-setlist-count">{{ stats.setlist }}</div>
+        </div>
+        <div class="stat-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+            </svg>
+        </div>
+    </button>
+</section>
+
+<!-- Search, Filters, Sort & View Toggle Toolbar -->
+<section class="glass-card toolbar-panel" aria-label="검색 및 필터">
+    <div class="toolbar-top">
+        <div class="search-box">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input
+                type="search"
+                id="playlist-search"
+                class="search-input"
+                placeholder="곡 제목 또는 아티스트 실시간 검색... (예: 요루시카, Lemon, 10cm)"
+                value="{{ initial_filters.q }}"
+                autocomplete="off"
+            >
+            <button type="button" id="search-clear-btn" class="search-clear" aria-label="검색어 지우기">&times;</button>
+        </div>
+
+        <div class="toolbar-controls">
+            <select id="playlist-sort" class="sort-select" aria-label="정렬 기준">
+                <option value="number">번호순</option>
+                <option value="title">제목순</option>
+                <option value="artist">아티스트순</option>
+                <option value="updated">최근 수정순</option>
+            </select>
+
+            <div class="view-toggle" role="group" aria-label="보기 방식 전환">
+                <button type="button" class="view-toggle-btn active" data-view-mode="list" title="리스트형 보기" aria-label="리스트형 보기">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                        <line x1="8" y1="6" x2="21" y2="6"/>
+                        <line x1="8" y1="12" x2="21" y2="12"/>
+                        <line x1="8" y1="18" x2="21" y2="18"/>
+                        <circle cx="4" cy="6" r="1.2" fill="currentColor"/>
+                        <circle cx="4" cy="12" r="1.2" fill="currentColor"/>
+                        <circle cx="4" cy="18" r="1.2" fill="currentColor"/>
+                    </svg>
+                </button>
+                <button type="button" class="view-toggle-btn" data-view-mode="grid" title="카드형 보기" aria-label="카드형 보기">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+                        <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                        <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+                        <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="filter-row">
+        <div class="chip-groups">
+            <!-- Category chips -->
+            <button type="button" class="filter-chip active" data-filter-category="ALL">전체</button>
+            <button type="button" class="filter-chip" data-filter-category="PIANO">Piano</button>
+            <button type="button" class="filter-chip" data-filter-category="BAND">Band</button>
+            <button type="button" class="filter-chip" data-filter-category="VOCAL">Vocal</button>
+
+            <span class="chip-divider" aria-hidden="true"></span>
+
+            <!-- Special toggle chips -->
+            <button type="button" class="filter-chip chip-emerald" data-filter-toggle="hasSheets">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                </svg>
+                악보 있음
+            </button>
+            <button type="button" class="filter-chip chip-amber" data-filter-toggle="setlistOnly">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                </svg>
+                셋리스트만 보기
+            </button>
+
+            <span class="chip-divider" aria-hidden="true"></span>
+
+            <!-- Practice Status chips -->
+            <button type="button" class="filter-chip" data-filter-status="READY">완곡 가능</button>
+            <button type="button" class="filter-chip" data-filter-status="PRACTICING">연습 중</button>
+            <button type="button" class="filter-chip" data-filter-status="PLANNED">연습 예정</button>
+        </div>
+
+        <div class="results-meta">
+            <span>총 <strong id="visible-count">{{ songs|length }}</strong> / {{ stats.total }}곡</span>
+        </div>
+    </div>
+</section>
+
+<!-- Song List / Card Grid Container -->
+<section
+    id="songs-container"
+    class="songs-container view-list"
+    data-init-q="{{ initial_filters.q }}"
+    data-init-category="{{ initial_filters.category }}"
+    data-init-status="{{ initial_filters.status }}"
+    data-init-has-sheets="{% if initial_filters.has_sheets %}1{% else %}0{% endif %}"
+    data-init-setlist="{% if initial_filters.setlist %}1{% else %}0{% endif %}"
+    data-init-sort="{{ initial_filters.sort }}"
+>
+    {% for song in songs %}
+    <article
+        class="song-item"
+        data-number="{{ song.number|default:'' }}"
+        data-title="{{ song.title }}"
+        data-artist="{{ song.artist }}"
+        data-category="{{ song.category }}"
+        data-status="{{ song.status }}"
+        data-sheets="{{ song.sheet_count }}"
+        data-setlist="{% if song.is_setlist %}1{% else %}0{% endif %}"
+        data-updated="{{ song.updated_at|date:'U' }}"
+    >
+        <div class="song-star-wrap">
+            <button
+                type="button"
+                class="star-btn {% if song.is_setlist %}active{% endif %}"
+                data-toggle-setlist="{% url 'playlist:toggle_setlist' song.pk %}"
+                aria-pressed="{% if song.is_setlist %}true{% else %}false{% endif %}"
+                title="{% if song.is_setlist %}셋리스트에서 제거{% else %}셋리스트에 추가{% endif %}"
+            >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="song-number">
+            {% if song.number %}#{{ song.number|stringformat:"03d" }}{% else %}—{% endif %}
+        </div>
+
+        <a href="{% url 'playlist:song_detail' song.pk %}" class="song-main-link">
+            <span class="song-title">{{ song.title }}</span>
+            <span class="song-artist">{{ song.artist }}</span>
+        </a>
+
+        <div class="song-badges">
+            <span class="badge badge-cat-{{ song.category }}">{{ song.get_category_display }}</span>
+            <span class="badge badge-status-{{ song.status }}">{{ song.get_status_display }}</span>
+            {% if song.sheet_count > 0 %}
+            <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                </svg>
+                악보 {{ song.sheet_count }}
+            </span>
+            {% endif %}
+        </div>
+
+        <div class="song-extra-meta">
+            {% if song.song_key %}
+            <span class="badge badge-meta">{{ song.song_key }}</span>
+            {% endif %}
+            {% if song.bpm %}
+            <span class="badge badge-meta">{{ song.bpm }} BPM</span>
+            {% endif %}
+        </div>
+
+        <a href="{% url 'playlist:song_edit' song.pk %}" class="song-edit-link" title="곡 수정" aria-label="{{ song.title }} 수정">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+            </svg>
+        </a>
+    </article>
+    {% endfor %}
+</section>
+
+<!-- Empty State -->
+<div id="playlist-empty" class="glass-card empty-state">
+    <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <h3>조건에 맞는 곡이 없습니다</h3>
+    <p>검색어 또는 선택된 필터 조건을 변경하거나 초기화해 보세요.</p>
+    <button type="button" id="reset-filters-btn" class="btn btn-secondary">필터 초기화</button>
+</div>
+{% endblock %}

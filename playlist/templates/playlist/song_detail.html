@@ -1,0 +1,384 @@
+{% extends "playlist/base.html" %}
+
+{% block title %}{{ song.title }} — {{ song.artist }} | Piano/Band Playlist{% endblock %}
+
+{% block content %}
+<!-- Top Breadcrumb & Prev/Next Song Nav -->
+<div class="detail-nav">
+    <a href="{% url 'playlist:song_list' %}" class="btn btn-secondary btn-sm">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"/>
+        </svg>
+        목록으로
+    </a>
+
+    <div class="detail-nav-arrows">
+        {% if prev_song_id %}
+        <a href="{% url 'playlist:song_detail' prev_song_id %}" class="btn btn-secondary btn-sm">&larr; 이전 곡</a>
+        {% endif %}
+        {% if next_song_id %}
+        <a href="{% url 'playlist:song_detail' next_song_id %}" class="btn btn-secondary btn-sm">다음 곡 &rarr;</a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Song Metadata Hero Card -->
+<section class="glass-card detail-hero">
+    <div class="detail-hero-top">
+        <div class="detail-title-wrap">
+            <div class="detail-kicker">
+                {% if song.number %}
+                <span class="detail-number-pill">#{{ song.number|stringformat:"03d" }}</span>
+                {% endif %}
+                <span class="badge badge-cat-{{ song.category }}">{{ song.get_category_display }}</span>
+                <span id="detail-status-badge" class="badge badge-status-{{ song.status }}">{{ song.get_status_display }}</span>
+                {% if sheets %}
+                <span class="badge badge-sheet">악보 {{ sheets|length }}개</span>
+                {% endif %}
+            </div>
+            <h1 class="detail-title">{{ song.title }}</h1>
+            <p class="detail-artist">{{ song.artist }}</p>
+        </div>
+
+        <div class="detail-hero-actions">
+            <button
+                type="button"
+                class="btn {% if song.is_setlist %}btn-amber{% else %}btn-secondary{% endif %}"
+                data-toggle-setlist="{% url 'playlist:toggle_setlist' song.pk %}"
+                aria-pressed="{% if song.is_setlist %}true{% else %}false{% endif %}"
+            >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="{% if song.is_setlist %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                </svg>
+                <span data-setlist-label>{% if song.is_setlist %}셋리스트 선정됨{% else %}셋리스트 추가{% endif %}</span>
+            </button>
+
+            {% if sheets %}
+            <button type="button" class="btn btn-primary" data-open-performance="0">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 3 21 3 21 9"/>
+                    <polyline points="9 21 3 21 3 15"/>
+                    <line x1="21" y1="3" x2="14" y2="10"/>
+                    <line x1="3" y1="21" x2="10" y2="14"/>
+                </svg>
+                연주 모드
+            </button>
+            {% endif %}
+
+            <a href="{% url 'playlist:song_edit' song.pk %}" class="btn btn-secondary">수정</a>
+            <button type="button" id="open-delete-song-modal" class="btn btn-danger">삭제</button>
+        </div>
+    </div>
+
+    <div class="detail-meta-grid">
+        <div class="meta-tile">
+            <div class="meta-tile-label">연주 키 (Key)</div>
+            <div class="meta-tile-value">{{ song.song_key|default:"미지정" }}</div>
+        </div>
+
+        <div class="meta-tile">
+            <div class="meta-tile-label">템포 (BPM)</div>
+            <div class="meta-tile-value">{% if song.bpm %}{{ song.bpm }} BPM{% else %}미지정{% endif %}</div>
+        </div>
+
+        <div class="meta-tile">
+            <div class="meta-tile-label">연습 상태 (빠른 변경)</div>
+            <div class="meta-tile-value">
+                <select class="status-quick-select" data-quick-status-url="{% url 'playlist:quick_status' song.pk %}" aria-label="연습 상태 변경">
+                    {% for value, label in statuses %}
+                    <option value="{{ value }}" {% if song.status == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="meta-tile">
+            <div class="meta-tile-label">참고 영상 / 레퍼런스</div>
+            <div class="meta-tile-value">
+                {% if song.reference_url %}
+                <a href="{{ song.reference_url }}" target="_blank" rel="noopener noreferrer" style="color: #38BDF8; display: inline-flex; align-items: center; gap: 5px;">
+                    영상 열기
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                        <polyline points="15 3 21 3 21 9"/>
+                        <line x1="10" y1="14" x2="21" y2="3"/>
+                    </svg>
+                </a>
+                {% else %}
+                <span style="color: var(--text-muted); font-weight: 400;">미등록</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="memo-box">
+        <div class="memo-box-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+            </svg>
+            연주 메모 &amp; 합주 노트
+        </div>
+        {% if song.memo %}
+        <p class="memo-content">{{ song.memo }}</p>
+        {% else %}
+        <p class="memo-empty">아직 작성된 연주 메모가 없습니다. '수정' 버튼을 눌러 코드 진행이나 합주 포인트를 기록해 보세요.</p>
+        {% endif %}
+    </div>
+</section>
+
+<!-- Inline Sheet Music Viewer Section -->
+<section class="glass-card sheet-section" id="sheet-viewer-section">
+    <div class="section-header">
+        <h2 class="section-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="8" y1="13" x2="16" y2="13"/>
+                <line x1="8" y1="17" x2="13" y2="17"/>
+            </svg>
+            인라인 악보 뷰어
+            <span class="badge badge-sheet">{{ sheets|length }}</span>
+        </h2>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            {% if sheets %}
+            <button type="button" class="btn btn-primary btn-sm" data-open-performance="0">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <polyline points="15 3 21 3 21 9"/>
+                    <polyline points="9 21 3 21 3 15"/>
+                    <line x1="21" y1="3" x2="14" y2="10"/>
+                    <line x1="3" y1="21" x2="10" y2="14"/>
+                </svg>
+                연주 모드 (전체화면 집중 보기)
+            </button>
+            {% endif %}
+            <a href="#sheet-upload-section" class="btn btn-emerald btn-sm">+ 악보 추가</a>
+        </div>
+    </div>
+
+    {% if sheets %}
+        {% if sheets|length > 1 %}
+        <div class="sheet-tabs" role="tablist" aria-label="악보 선택 탭">
+            <button type="button" class="sheet-tab-btn active" data-sheet-tab="all">전체 보기 ({{ sheets|length }})</button>
+            {% for sheet in sheets %}
+            <button type="button" class="sheet-tab-btn" data-sheet-tab="{{ sheet.pk }}">
+                <span>#{{ sheet.order }}</span>
+                {{ sheet.label }}
+            </button>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="sheet-viewer-list">
+            {% for sheet in sheets %}
+            <div class="sheet-card" data-sheet-card="{{ sheet.pk }}">
+                <div class="sheet-card-header">
+                    <div class="sheet-card-title">
+                        <span class="sheet-order-badge">#{{ sheet.order }}</span>
+                        <span>{{ sheet.label }}</span>
+                        {% if sheet.is_pdf %}
+                        <span class="badge badge-cat-BAND">PDF</span>
+                        {% elif sheet.is_image %}
+                        <span class="badge badge-sheet">IMAGE</span>
+                        {% endif %}
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-secondary btn-sm" data-open-performance="{{ forloop.counter0 }}">연주 모드</button>
+                        {% if sheet.is_image %}
+                        <button type="button" class="btn btn-secondary btn-sm" data-open-lightbox="{{ sheet.pk }}">확대 라이트박스</button>
+                        {% endif %}
+                        <a href="{{ sheet.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">새 탭 전체화면</a>
+                        <a href="{{ sheet.file.url }}" download class="btn btn-ghost btn-sm">다운로드</a>
+                    </div>
+                </div>
+
+                {% if sheet.is_image %}
+                <div class="sheet-image-stage" data-open-lightbox="{{ sheet.pk }}" title="클릭하여 전체화면 라이트박스로 보기">
+                    <img src="{{ sheet.file.url }}" alt="{{ song.title }} - {{ sheet.label }}" loading="lazy">
+                    <span class="sheet-zoom-hint">클릭하여 확대 보기</span>
+                </div>
+                {% elif sheet.is_pdf %}
+                <div class="sheet-pdf-stage">
+                    <iframe
+                        src="{{ sheet.file.url }}#toolbar=1&view=FitH"
+                        class="sheet-pdf-iframe"
+                        title="{{ song.title }} - {{ sheet.label }} PDF 뷰어"
+                    ></iframe>
+                </div>
+                {% else %}
+                <div style="padding: 24px; text-align: center;">
+                    <a href="{{ sheet.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">파일 열기 ({{ sheet.filename }})</a>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="sheet-empty-viewer">
+            <p style="margin: 0 0 8px; font-weight: 600; color: var(--text-primary);">등록된 악보가 아직 없습니다</p>
+            <p style="margin: 0; font-size: 0.86rem;">아래 업로드 영역에 PDF 또는 이미지 악보(PNG, JPG, WEBP)를 드래그 앤 드롭하여 바로 추가하세요.</p>
+        </div>
+    {% endif %}
+</section>
+
+<!-- Direct Sheet Upload & Management Section -->
+<section class="glass-card sheet-section" id="sheet-upload-section">
+    <div class="section-header">
+        <h2 class="section-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            악보 업로드 및 관리
+        </h2>
+    </div>
+
+    <!-- Drag & Drop Multi-file Upload Form -->
+    <form method="post" action="{% url 'playlist:sheet_upload' song.pk %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+
+        <div class="dropzone" data-dropzone data-label-field="labels">
+            <input
+                type="file"
+                name="files"
+                class="dropzone-input"
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+            >
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#818CF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <div class="dropzone-title">악보 파일을 여기에 드래그 앤 드롭하거나 클릭해 선택하세요</div>
+            <p class="dropzone-sub">지원 형식: {{ allowed_extensions }} &middot; 여러 파일 동시 업로드 가능</p>
+        </div>
+
+        <div class="staged-files-list" data-staged-list></div>
+
+        <div class="staged-actions" data-staged-submit-wrap style="display: none;">
+            <button type="submit" class="btn btn-primary">선택한 악보 업로드</button>
+        </div>
+    </form>
+
+    {% if sheets %}
+    <div style="margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--border-subtle);">
+        <h3 style="margin: 0 0 12px; font-size: 0.95rem; color: var(--text-secondary);">등록된 악보 라벨 / 표시 순서 편집</h3>
+        <div class="sheet-manage-list">
+            {% for sheet in sheets %}
+            <div class="sheet-manage-row" data-sheet-manage-row data-reload-on-save="1">
+                <div>
+                    <label class="form-help" style="display: block; margin-bottom: 3px;">순서</label>
+                    <input
+                        type="number"
+                        class="form-input form-input-sm"
+                        value="{{ sheet.order }}"
+                        min="1"
+                        data-sheet-order-input
+                        aria-label="악보 표시 순서"
+                    >
+                </div>
+                <div>
+                    <label class="form-help" style="display: block; margin-bottom: 3px;">악보 라벨</label>
+                    <input
+                        type="text"
+                        class="form-input form-input-sm"
+                        value="{{ sheet.label }}"
+                        data-sheet-label-input
+                        aria-label="악보 라벨"
+                    >
+                    <div class="sheet-manage-filemeta">{{ sheet.filename }} &middot; {{ sheet.uploaded_at|date:"Y-m-d H:i" }}</div>
+                </div>
+                <div>
+                    {% if sheet.is_pdf %}
+                    <span class="badge badge-cat-BAND">PDF</span>
+                    {% else %}
+                    <span class="badge badge-sheet">IMAGE</span>
+                    {% endif %}
+                </div>
+                <div class="sheet-manage-btns">
+                    <button type="button" class="btn btn-secondary btn-sm" data-sheet-save="{% url 'playlist:sheet_update' sheet.pk %}">저장</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-sheet-delete="{% url 'playlist:sheet_delete' sheet.pk %}" data-sheet-name="{{ sheet.label }}">삭제</button>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</section>
+
+<!-- Serialized Sheet Data for Lightbox & Performance Mode -->
+{{ sheets_json_data|json_script:"song-sheets-data" }}
+
+<!-- Image Lightbox Overlay -->
+<div id="image-lightbox" class="overlay-modal" role="dialog" aria-modal="true" aria-label="악보 이미지 라이트박스">
+    <div class="overlay-topbar">
+        <div class="overlay-title-group">
+            <span class="badge badge-sheet" id="lb-counter">1 / 1</span>
+            <span class="overlay-title" id="lb-title">악보</span>
+        </div>
+        <div class="overlay-controls">
+            <button type="button" id="lb-zoom-out" class="btn btn-secondary btn-sm" title="축소 (-)">-</button>
+            <button type="button" id="lb-zoom-reset" class="btn btn-secondary btn-sm">
+                <span id="lb-zoom-display">100%</span>
+            </button>
+            <button type="button" id="lb-zoom-in" class="btn btn-secondary btn-sm" title="확대 (+)">+</button>
+            <button type="button" id="lb-close" class="btn btn-danger btn-sm">닫기 (Esc)</button>
+        </div>
+    </div>
+    <div class="overlay-stage">
+        <button type="button" id="lb-prev" class="perf-nav-btn prev" aria-label="이전 이미지">&lsaquo;</button>
+        <img id="lb-image" src="" alt="확대 악보">
+        <button type="button" id="lb-next" class="perf-nav-btn next" aria-label="다음 이미지">&rsaquo;</button>
+    </div>
+</div>
+
+<!-- Performance Mode Overlay (Fullscreen Focus Viewer) -->
+<div id="performance-modal" class="overlay-modal" role="dialog" aria-modal="true" aria-label="연주 모드 악보 뷰어">
+    <button type="button" id="perf-restore-hud" class="btn btn-secondary btn-sm hud-restore-btn">컨트롤 보이기</button>
+    <div class="overlay-topbar">
+        <div class="overlay-title-group">
+            <span class="badge badge-cat-{{ song.category }}">연주 모드</span>
+            <span class="overlay-title">{{ song.title }} — {{ song.artist }}</span>
+            {% if song.song_key %}<span class="badge badge-meta">{{ song.song_key }}</span>{% endif %}
+            {% if song.bpm %}<span class="badge badge-meta">{{ song.bpm }} BPM</span>{% endif %}
+        </div>
+        <div class="overlay-controls">
+            <span class="badge badge-sheet" id="perf-counter">1 / {{ sheets|length }}</span>
+            <select id="perf-sheet-select" class="sort-select" style="height: 34px; font-size: 0.82rem;" aria-label="악보 선택">
+                {% for sheet in sheets %}
+                <option value="{{ forloop.counter0 }}">#{{ sheet.order }} {{ sheet.label }}</option>
+                {% endfor %}
+            </select>
+            <span id="perf-zoom-group" style="display: inline-flex; gap: 6px;">
+                <button type="button" id="perf-zoom-out" class="btn btn-secondary btn-sm">-</button>
+                <button type="button" id="perf-zoom-reset" class="btn btn-secondary btn-sm"><span id="perf-zoom-display">100%</span></button>
+                <button type="button" id="perf-zoom-in" class="btn btn-secondary btn-sm">+</button>
+            </span>
+            <button type="button" id="perf-toggle-hud" class="btn btn-secondary btn-sm">상단바 숨기기</button>
+            <button type="button" id="perf-close" class="btn btn-danger btn-sm">종료 (Esc)</button>
+        </div>
+    </div>
+    <div class="overlay-stage" id="perf-stage"></div>
+    <button type="button" id="perf-prev" class="perf-nav-btn prev" aria-label="이전 악보">&lsaquo;</button>
+    <button type="button" id="perf-next" class="perf-nav-btn next" aria-label="다음 악보">&rsaquo;</button>
+</div>
+
+<!-- Delete Song Confirmation Modal -->
+<div id="delete-song-backdrop" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-song-title">
+    <div class="glass-card confirm-dialog">
+        <h3 id="delete-song-title">곡을 삭제하시겠습니까?</h3>
+        <p><strong>"{{ song.title }}" ({{ song.artist }})</strong> 곡과 연결된 모든 악보({{ sheets|length }}개)가 영구 삭제됩니다.</p>
+        <div class="confirm-actions">
+            <button type="button" id="cancel-delete-song" class="btn btn-secondary">취소</button>
+            <form method="post" action="{% url 'playlist:song_delete' song.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger">삭제 확인</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

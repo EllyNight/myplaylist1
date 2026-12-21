@@ -1,0 +1,158 @@
+{% extends "playlist/base.html" %}
+
+{% block title %}{{ page_title }} | Piano/Band Playlist{% endblock %}
+
+{% block content %}
+<div class="detail-nav">
+    <a href="{% if is_edit %}{% url 'playlist:song_detail' song.pk %}{% else %}{% url 'playlist:song_list' %}{% endif %}" class="btn btn-secondary btn-sm">
+        &larr; {% if is_edit %}곡 상세로 돌아가기{% else %}목록으로{% endif %}
+    </a>
+</div>
+
+<section class="glass-card form-card">
+    <div class="section-header" style="margin-bottom: 22px;">
+        <h1 class="section-title" style="font-size: 1.4rem;">{{ page_title }}</h1>
+    </div>
+
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+        <div class="alert alert-error" style="margin-bottom: 18px;">
+            {{ form.non_field_errors }}
+        </div>
+        {% endif %}
+
+        <div class="form-grid">
+            <div class="form-group">
+                <label class="form-label" for="{{ form.title.id_for_label }}">노래 제목 *</label>
+                {{ form.title }}
+                {% for error in form.title.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.artist.id_for_label }}">아티스트 *</label>
+                {{ form.artist }}
+                {% for error in form.artist.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.number.id_for_label }}">곡 번호</label>
+                {{ form.number }}
+                <span class="form-help">목록 정렬에 사용되는 번호입니다 (비워둘 수 있음).</span>
+                {% for error in form.number.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.category.id_for_label }}">연주 파트 (카테고리)</label>
+                {{ form.category }}
+                {% for error in form.category.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.status.id_for_label }}">연습 상태</label>
+                {{ form.status }}
+                {% for error in form.status.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.song_key.id_for_label }}">연주 키 (Key)</label>
+                {{ form.song_key }}
+                <span class="form-help">예: 원키, +2키, -1키, Cm</span>
+                {% for error in form.song_key.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.bpm.id_for_label }}">템포 (BPM)</label>
+                {{ form.bpm }}
+                {% for error in form.bpm.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.reference_url.id_for_label }}">참고 영상 링크</label>
+                {{ form.reference_url }}
+                {% for error in form.reference_url.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group full-width">
+                <label class="form-checkbox-label" for="{{ form.is_setlist.id_for_label }}">
+                    {{ form.is_setlist }}
+                    <span>★ 공연/합주 셋리스트 즐겨찾기에 포함</span>
+                </label>
+            </div>
+
+            <div class="form-group full-width">
+                <label class="form-label" for="{{ form.memo.id_for_label }}">연주 메모</label>
+                {{ form.memo }}
+                {% for error in form.memo.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <!-- Drag & Drop Multi-sheet Upload integrated directly into Song Form -->
+            <div class="form-group full-width">
+                <label class="form-label">악보 파일 추가 업로드 (선택)</label>
+                <div>
+                    <div class="dropzone" data-dropzone data-label-field="sheet_labels">
+                        <input
+                            type="file"
+                            name="sheet_files"
+                            class="dropzone-input"
+                            multiple
+                            accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+                        >
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#818CF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="17 8 12 3 7 8"/>
+                            <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                        <div class="dropzone-title">여기에 악보(PDF/이미지)를 드래그 앤 드롭하거나 클릭하세요</div>
+                        <p class="dropzone-sub">지원 형식: {{ allowed_extensions }} &middot; 저장 시 곡 정보와 함께 업로드됩니다</p>
+                    </div>
+                    <div class="staged-files-list" data-staged-list></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-footer">
+            <a href="{% if is_edit %}{% url 'playlist:song_detail' song.pk %}{% else %}{% url 'playlist:song_list' %}{% endif %}" class="btn btn-secondary">취소</a>
+            <button type="submit" class="btn btn-primary">
+                {% if is_edit %}변경사항 저장{% else %}곡 등록하기{% endif %}
+            </button>
+        </div>
+    </form>
+</section>
+
+{% if is_edit and sheets %}
+<section class="glass-card sheet-section" style="margin-top: 22px;">
+    <div class="section-header">
+        <h2 class="section-title">등록된 악보 관리 ({{ sheets|length }}개)</h2>
+    </div>
+    <div class="sheet-manage-list">
+        {% for sheet in sheets %}
+        <div class="sheet-manage-row" data-sheet-manage-row>
+            <div>
+                <label class="form-help" style="display: block; margin-bottom: 3px;">순서</label>
+                <input type="number" class="form-input form-input-sm" value="{{ sheet.order }}" min="1" data-sheet-order-input>
+            </div>
+            <div>
+                <label class="form-help" style="display: block; margin-bottom: 3px;">악보 라벨</label>
+                <input type="text" class="form-input form-input-sm" value="{{ sheet.label }}" data-sheet-label-input>
+                <div class="sheet-manage-filemeta">{{ sheet.filename }}</div>
+            </div>
+            <div>
+                {% if sheet.is_pdf %}
+                <span class="badge badge-cat-BAND">PDF</span>
+                {% else %}
+                <span class="badge badge-sheet">IMAGE</span>
+                {% endif %}
+            </div>
+            <div class="sheet-manage-btns">
+                <a href="{{ sheet.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">보기</a>
+                <button type="button" class="btn btn-secondary btn-sm" data-sheet-save="{% url 'playlist:sheet_update' sheet.pk %}">저장</button>
+                <button type="button" class="btn btn-danger btn-sm" data-sheet-delete="{% url 'playlist:sheet_delete' sheet.pk %}" data-sheet-name="{{ sheet.label }}">삭제</button>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+{% endblock %}

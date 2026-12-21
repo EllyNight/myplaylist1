@@ -1,0 +1,17 @@
+{% extends "playlist/base.html" %}
+
+{% block title %}곡 삭제 확인 — {{ song.title }} | Piano/Band Playlist{% endblock %}
+
+{% block content %}
+<section class="glass-card form-card" style="max-width: 560px; margin: 40px auto;">
+    <h1 class="section-title" style="margin-bottom: 12px; color: #FB7185;">곡 삭제 확인</h1>
+    <p style="color: var(--text-secondary); margin-bottom: 24px;">
+        <strong>"{{ song.title }}" ({{ song.artist }})</strong> 곡과 연결된 모든 악보({{ song.sheets.count }}개)를 영구적으로 삭제하시겠습니까?
+    </p>
+    <form method="post" style="display: flex; justify-content: flex-end; gap: 10px;">
+        {% csrf_token %}
+        <a href="{% url 'playlist:song_detail' song.pk %}" class="btn btn-secondary">취소</a>
+        <button type="submit" class="btn btn-danger">삭제 확인</button>
+    </form>
+</section>
+{% endblock %}

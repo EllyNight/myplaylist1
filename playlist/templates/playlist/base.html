@@ -1,0 +1,86 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}Piano/Band Playlist{% endblock %}</title>
+
+    <!-- Fonts: Plus Jakarta Sans, Outfit, Noto Sans KR & Pretendard -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+
+    <link rel="stylesheet" href="{% static 'playlist/css/style.css' %}">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <header class="site-header">
+        <div class="container header-inner">
+            <a href="{% url 'playlist:song_list' %}" class="brand-link">
+                <span class="brand-icon" aria-hidden="true">
+                    <!-- Piano Keys + Musical Note SVG Icon -->
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <rect x="2.5" y="10.5" width="19" height="10.5" rx="2.2" fill="rgba(255,255,255,0.95)"/>
+                        <line x1="7.2" y1="10.5" x2="7.2" y2="21" stroke="#312E81" stroke-width="1"/>
+                        <line x1="12" y1="10.5" x2="12" y2="21" stroke="#312E81" stroke-width="1"/>
+                        <line x1="16.8" y1="10.5" x2="16.8" y2="21" stroke="#312E81" stroke-width="1"/>
+                        <rect x="5.7" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
+                        <rect x="10.5" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
+                        <rect x="15.3" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
+                        <path d="M13.5 8.5V3.4L19 2.2V6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                        <circle cx="11.8" cy="8.5" r="1.7" fill="#FFFFFF"/>
+                        <circle cx="17.3" cy="7.2" r="1.6" fill="#FFFFFF"/>
+                    </svg>
+                </span>
+                <span class="brand-text-group">
+                    <span class="brand-title">Piano/Band Playlist</span>
+                    <span class="brand-subtitle">Studio Archive &amp; Sheet Vault</span>
+                </span>
+            </a>
+
+            <nav class="header-actions" aria-label="주 메뉴">
+                <a href="{% url 'playlist:song_list' %}" class="btn btn-ghost">플레이리스트</a>
+                <a href="/admin/" class="btn btn-ghost" title="Django 관리자">관리자</a>
+                <a href="{% url 'playlist:song_create' %}" class="btn btn-primary">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                        <line x1="12" y1="5" x2="12" y2="19"/>
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    새 곡 추가
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="main-content">
+        <div class="container">
+            {% if messages %}
+            <div class="messages-wrap">
+                {% for message in messages %}
+                <div class="alert alert-{{ message.tags|default:'info' }}">
+                    <span>{{ message }}</span>
+                    <button type="button" class="alert-close" onclick="this.parentElement.remove()" aria-label="닫기">&times;</button>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">
+            Piano/Band Playlist &middot; Music Performance Archive &amp; Sheet Music Manager
+        </div>
+    </footer>
+
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script src="{% static 'playlist/js/app.js' %}"></script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>
