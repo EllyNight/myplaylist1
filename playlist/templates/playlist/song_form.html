@@ -122,13 +122,26 @@
 </section>
 
 {% if is_edit and sheets %}
-<section class="glass-card sheet-section" style="margin-top: 22px;">
+<section class="glass-card sheet-section" style="margin-top: 22px;" data-sheet-manager data-bulk-delete-url="{% url 'playlist:sheet_bulk_delete' song.pk %}">
     <div class="section-header">
-        <h2 class="section-title">등록된 악보 관리 ({{ sheets|length }}개)</h2>
+        <h2 class="section-title">등록된 악보 관리 (<span data-sheet-total-count>{{ sheets|length }}</span>개)</h2>
+    </div>
+    <div class="sheet-bulk-bar">
+        <label class="bulk-select-all-label">
+            <input type="checkbox" class="bulk-checkbox" data-sheet-select-all>
+            <span>악보 전체 선택</span>
+        </label>
+        <div class="sheet-bulk-actions">
+            <span class="form-help" data-sheet-selected-count>0개 선택됨</span>
+            <button type="button" class="btn btn-danger btn-sm" data-sheet-bulk-delete disabled>선택 삭제</button>
+        </div>
     </div>
     <div class="sheet-manage-list">
         {% for sheet in sheets %}
         <div class="sheet-manage-row" data-sheet-manage-row>
+            <div class="sheet-check-wrap">
+                <input type="checkbox" class="bulk-checkbox" data-sheet-select-cb value="{{ sheet.pk }}" aria-label="{{ sheet.label }} 선택">
+            </div>
             <div>
                 <label class="form-help" style="display: block; margin-bottom: 3px;">순서</label>
                 <input type="number" class="form-input form-input-sm" value="{{ sheet.order }}" min="1" data-sheet-order-input>

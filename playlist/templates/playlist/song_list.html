@@ -150,10 +150,17 @@
 
     {% if user.is_authenticated %}
     <div class="bulk-select-bar" id="bulk-select-bar">
-        <label class="bulk-select-all-label" for="select-all-visible">
-            <input type="checkbox" id="select-all-visible" class="bulk-checkbox">
-            <span>현재 필터링된 곡 전체 선택 / 해제</span>
-        </label>
+        <div class="bulk-select-left">
+            <label class="bulk-select-all-label" for="select-all-visible">
+                <input type="checkbox" id="select-all-visible" class="bulk-checkbox">
+                <span>현재 필터링된 곡 전체 선택 / 해제</span>
+            </label>
+            <div class="bulk-select-actions">
+                <button type="button" id="bulk-select-all-top-btn" class="btn btn-secondary btn-sm">전체 선택</button>
+                <button type="button" id="bulk-invert-btn" class="btn btn-ghost btn-sm">선택 반전</button>
+                <button type="button" id="bulk-clear-top-btn" class="btn btn-ghost btn-sm">선택 해제</button>
+            </div>
+        </div>
         <span class="bulk-select-hint" id="select-bar-status">여러 곡을 체크해 상태·카테고리·셋리스트를 일괄 변경할 수 있습니다.</span>
     </div>
     {% endif %}
@@ -312,6 +319,7 @@
             </select>
 
             <button type="button" id="bulk-apply-btn" class="btn btn-primary btn-sm">적용</button>
+            <button type="button" id="bulk-select-all-floating-btn" class="btn btn-secondary btn-sm">전체 선택</button>
             <button type="button" id="bulk-clear-btn" class="btn btn-secondary btn-sm">선택 해제</button>
         </div>
     </div>

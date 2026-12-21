@@ -31,6 +31,7 @@ urlpatterns = [
     path('song/<int:pk>/toggle-setlist/', views.toggle_setlist, name='toggle_setlist'),
     path('song/<int:pk>/quick-status/', views.quick_status, name='quick_status'),
     path('song/<int:pk>/sheets/upload/', views.sheet_upload, name='sheet_upload'),
+    path('song/<int:pk>/sheets/bulk-delete/', views.sheet_bulk_delete, name='sheet_bulk_delete'),
     path('sheet/<int:sheet_id>/update/', views.sheet_update, name='sheet_update'),
     path('sheet/<int:sheet_id>/delete/', views.sheet_delete, name='sheet_delete'),
 ]

@@ -283,11 +283,24 @@
     </form>
 
     {% if sheets %}
-    <div style="margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--border-subtle);">
+    <div style="margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--border-subtle);" data-sheet-manager data-bulk-delete-url="{% url 'playlist:sheet_bulk_delete' song.pk %}" data-reload-on-bulk="1">
         <h3 style="margin: 0 0 12px; font-size: 0.95rem; color: var(--text-secondary);">등록된 악보 라벨 / 표시 순서 편집</h3>
+        <div class="sheet-bulk-bar">
+            <label class="bulk-select-all-label">
+                <input type="checkbox" class="bulk-checkbox" data-sheet-select-all>
+                <span>악보 전체 선택</span>
+            </label>
+            <div class="sheet-bulk-actions">
+                <span class="form-help" data-sheet-selected-count>0개 선택됨</span>
+                <button type="button" class="btn btn-danger btn-sm" data-sheet-bulk-delete disabled>선택 삭제</button>
+            </div>
+        </div>
         <div class="sheet-manage-list">
             {% for sheet in sheets %}
             <div class="sheet-manage-row" data-sheet-manage-row data-reload-on-save="1">
+                <div class="sheet-check-wrap">
+                    <input type="checkbox" class="bulk-checkbox" data-sheet-select-cb value="{{ sheet.pk }}" aria-label="{{ sheet.label }} 선택">
+                </div>
                 <div>
                     <label class="form-help" style="display: block; margin-bottom: 3px;">순서</label>
                     <input

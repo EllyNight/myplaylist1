@@ -52,6 +52,9 @@ class PlaylistAppTests(TestCase):
         self.assertContains(list_resp, '관리자 로그인')
         self.assertNotContains(list_resp, '새 곡 추가')
         self.assertNotContains(list_resp, 'bulk-action-bar')
+        self.assertNotContains(list_resp, 'bulk-select-all-top-btn')
+        self.assertNotContains(list_resp, 'bulk-select-all-floating-btn')
+        self.assertNotContains(list_resp, 'bulk-invert-btn')
         self.assertNotContains(list_resp, 'song-select-cb')
         self.assertNotContains(list_resp, 'data-toggle-setlist')
 
@@ -78,6 +81,7 @@ class PlaylistAppTests(TestCase):
             reverse('playlist:sheet_upload', args=[song.pk]),
             reverse('playlist:sheet_update', args=[sheet.pk]),
             reverse('playlist:sheet_delete', args=[sheet.pk]),
+            reverse('playlist:sheet_bulk_delete', args=[song.pk]),
             reverse('playlist:bulk_update_songs'),
         ]:
             resp = self.client.post(url)
@@ -91,6 +95,7 @@ class PlaylistAppTests(TestCase):
             reverse('playlist:bulk_update_songs'),
             reverse('playlist:sheet_update', args=[sheet.pk]),
             reverse('playlist:sheet_delete', args=[sheet.pk]),
+            reverse('playlist:sheet_bulk_delete', args=[song.pk]),
         ]:
             resp = self.client.post(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
             self.assertEqual(resp.status_code, 403)
@@ -282,3 +287,68 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(resp2.json()['stats']['setlist'], 1)
         s1.refresh_from_db()
         self.assertFalse(s1.is_setlist)
+
+    def test_select_all_ui_and_sheet_bulk_delete(self):
+        self.client.force_login(self.admin_user)
+        song = Song.objects.create(number=10, title='테스트 악보 곡', artist='테스터')
+        s1 = SheetMusic.objects.create(
+            song=song,
+            label='악보 1',
+            file=SimpleUploadedFile('s1.png', b'\x89PNG\r\n\x1a\n', content_type='image/png'),
+            order=1,
+        )
+        s2 = SheetMusic.objects.create(
+            song=song,
+            label='악보 2',
+            file=SimpleUploadedFile('s2.png', b'\x89PNG\r\n\x1a\n', content_type='image/png'),
+            order=2,
+        )
+        s3 = SheetMusic.objects.create(
+            song=song,
+            label='악보 3',
+            file=SimpleUploadedFile('s3.pdf', b'%PDF-1.4 test', content_type='application/pdf'),
+            order=3,
+        )
+
+        # Playlist page renders select-all / invert / floating select-all buttons for admin
+        list_resp = self.client.get(reverse('playlist:song_list'))
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, 'bulk-select-all-top-btn')
+        self.assertContains(list_resp, 'bulk-select-all-floating-btn')
+        self.assertContains(list_resp, 'bulk-invert-btn')
+        self.assertContains(list_resp, 'bulk-clear-top-btn')
+
+        # Detail & edit pages render sheet select-all controls for admin
+        detail_resp = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, 'data-sheet-select-all')
+        self.assertContains(detail_resp, 'data-sheet-bulk-delete')
+
+        edit_resp = self.client.get(reverse('playlist:song_edit', args=[song.pk]))
+        self.assertEqual(edit_resp.status_code, 200)
+        self.assertContains(edit_resp, 'data-sheet-select-all')
+        self.assertContains(edit_resp, 'data-sheet-bulk-delete')
+
+        # Empty sheet_ids returns 400
+        empty_resp = self.client.post(
+            reverse('playlist:sheet_bulk_delete', args=[song.pk]),
+            data=json.dumps({'sheet_ids': []}),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(empty_resp.status_code, 400)
+
+        # Bulk delete s1 and s2 via AJAX JSON
+        del_resp = self.client.post(
+            reverse('playlist:sheet_bulk_delete', args=[song.pk]),
+            data=json.dumps({'sheet_ids': [s1.pk, s2.pk]}),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(del_resp.status_code, 200)
+        data = del_resp.json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['deleted_count'], 2)
+        self.assertEqual(set(data['deleted_ids']), {s1.pk, s2.pk})
+        self.assertEqual(data['sheet_count'], 1)
+        self.assertEqual(list(song.sheets.values_list('pk', flat=True)), [s3.pk])

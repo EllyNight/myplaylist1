@@ -360,6 +360,10 @@
            ------------------------------------------------------------------ */
         const bulkBar = document.getElementById('bulk-action-bar');
         const selectAllCb = document.getElementById('select-all-visible');
+        const selectAllTopBtn = document.getElementById('bulk-select-all-top-btn');
+        const selectAllFloatingBtn = document.getElementById('bulk-select-all-floating-btn');
+        const invertBtn = document.getElementById('bulk-invert-btn');
+        const clearTopBtn = document.getElementById('bulk-clear-top-btn');
         const selectBarStatus = document.getElementById('select-bar-status');
         const bulkCountEl = document.getElementById('bulk-selected-count');
         const bulkStatusSelect = document.getElementById('bulk-status-select');
@@ -369,6 +373,8 @@
         const bulkClearBtn = document.getElementById('bulk-clear-btn');
 
         if (bulkBar) {
+            let lastClickedSongCb = null;
+
             function getAllCheckboxes() {
                 return Array.from(songsContainer.querySelectorAll('.song-select-cb'));
             }
@@ -393,12 +399,13 @@
                 const checked = getCheckedCheckboxes();
                 const visibleCbs = getVisibleCheckboxes();
                 const visibleCheckedCount = visibleCbs.filter((cb) => cb.checked).length;
+                const allVisibleChecked = visibleCbs.length > 0 && visibleCheckedCount === visibleCbs.length;
 
                 if (selectAllCb) {
                     if (visibleCbs.length === 0) {
                         selectAllCb.checked = false;
                         selectAllCb.indeterminate = false;
-                    } else if (visibleCheckedCount === visibleCbs.length) {
+                    } else if (allVisibleChecked) {
                         selectAllCb.checked = true;
                         selectAllCb.indeterminate = false;
                     } else if (visibleCheckedCount > 0) {
@@ -410,12 +417,28 @@
                     }
                 }
 
+                const toggleLabel = allVisibleChecked ? '전체 해제' : '전체 선택';
+                if (selectAllTopBtn) {
+                    selectAllTopBtn.textContent = toggleLabel;
+                    selectAllTopBtn.disabled = visibleCbs.length === 0;
+                }
+                if (selectAllFloatingBtn) {
+                    selectAllFloatingBtn.textContent = toggleLabel;
+                    selectAllFloatingBtn.disabled = visibleCbs.length === 0;
+                }
+                if (invertBtn) {
+                    invertBtn.disabled = visibleCbs.length === 0;
+                }
+                if (clearTopBtn) {
+                    clearTopBtn.disabled = checked.length === 0;
+                }
+
                 if (bulkCountEl) bulkCountEl.textContent = checked.length;
                 if (selectBarStatus) {
                     selectBarStatus.textContent =
                         checked.length > 0
-                            ? `${checked.length}곡이 선택되었습니다. 하단 바에서 일괄 변경을 적용하세요.`
-                            : '여러 곡을 체크해 상태·카테고리·셋리스트를 일괄 변경할 수 있습니다.';
+                            ? `${checked.length}곡이 선택되었습니다. 하단 바에서 일괄 변경을 적용하세요. (Shift+클릭 범위 선택)`
+                            : '여러 곡을 체크해 상태·카테고리·셋리스트를 일괄 변경할 수 있습니다. (Shift+클릭 범위 선택)';
                 }
 
                 const isOpen = checked.length > 0;
@@ -423,7 +446,47 @@
                 bulkBar.setAttribute('aria-hidden', String(!isOpen));
             }
 
+            function toggleSelectAllVisible() {
+                const visibleCbs = getVisibleCheckboxes();
+                if (!visibleCbs.length) return;
+                const allChecked = visibleCbs.every((cb) => cb.checked);
+                visibleCbs.forEach((cb) => {
+                    cb.checked = !allChecked;
+                });
+                syncBulkUI();
+            }
+
+            function clearAllSelectedSongs() {
+                getAllCheckboxes().forEach((cb) => {
+                    cb.checked = false;
+                });
+                lastClickedSongCb = null;
+                if (bulkStatusSelect) bulkStatusSelect.value = '';
+                if (bulkCategorySelect) bulkCategorySelect.value = '';
+                if (bulkSetlistSelect) bulkSetlistSelect.value = '';
+                syncBulkUI();
+            }
+
             window.__syncBulkUI = syncBulkUI;
+
+            songsContainer.addEventListener('click', (e) => {
+                const cb = e.target.closest('.song-select-cb');
+                if (!cb) return;
+                if (e.shiftKey && lastClickedSongCb && lastClickedSongCb !== cb) {
+                    const visibleCbs = getVisibleCheckboxes();
+                    const start = visibleCbs.indexOf(lastClickedSongCb);
+                    const end = visibleCbs.indexOf(cb);
+                    if (start !== -1 && end !== -1) {
+                        const [lo, hi] = start < end ? [start, end] : [end, start];
+                        const targetState = cb.checked;
+                        for (let i = lo; i <= hi; i += 1) {
+                            visibleCbs[i].checked = targetState;
+                        }
+                    }
+                }
+                lastClickedSongCb = cb;
+                syncBulkUI();
+            });
 
             songsContainer.addEventListener('change', (e) => {
                 if (e.target.classList.contains('song-select-cb')) {
@@ -441,16 +504,29 @@
                 });
             }
 
-            if (bulkClearBtn) {
-                bulkClearBtn.addEventListener('click', () => {
-                    getAllCheckboxes().forEach((cb) => {
-                        cb.checked = false;
+            if (selectAllTopBtn) {
+                selectAllTopBtn.addEventListener('click', toggleSelectAllVisible);
+            }
+
+            if (selectAllFloatingBtn) {
+                selectAllFloatingBtn.addEventListener('click', toggleSelectAllVisible);
+            }
+
+            if (invertBtn) {
+                invertBtn.addEventListener('click', () => {
+                    getVisibleCheckboxes().forEach((cb) => {
+                        cb.checked = !cb.checked;
                     });
-                    if (bulkStatusSelect) bulkStatusSelect.value = '';
-                    if (bulkCategorySelect) bulkCategorySelect.value = '';
-                    if (bulkSetlistSelect) bulkSetlistSelect.value = '';
                     syncBulkUI();
                 });
+            }
+
+            if (clearTopBtn) {
+                clearTopBtn.addEventListener('click', clearAllSelectedSongs);
+            }
+
+            if (bulkClearBtn) {
+                bulkClearBtn.addEventListener('click', clearAllSelectedSongs);
             }
 
             if (bulkApplyBtn) {
@@ -949,6 +1025,123 @@
                 delBtn.disabled = false;
             }
         }
+    });
+
+    /* ----------------------------------------------------------------------
+       7-B. Registered Sheet Music Select-All & Bulk Delete (Detail & Edit pages)
+       ---------------------------------------------------------------------- */
+    document.querySelectorAll('[data-sheet-manager]').forEach((manager) => {
+        const selectAll = manager.querySelector('[data-sheet-select-all]');
+        const countEl = manager.querySelector('[data-sheet-selected-count]');
+        const totalEl = manager.querySelector('[data-sheet-total-count]');
+        const bulkDeleteBtn = manager.querySelector('[data-sheet-bulk-delete]');
+        const bulkDeleteUrl = manager.dataset.bulkDeleteUrl;
+        const reloadOnBulk = manager.dataset.reloadOnBulk === '1';
+
+        function getSheetCbs() {
+            return Array.from(manager.querySelectorAll('[data-sheet-select-cb]'));
+        }
+
+        function syncSheetSelection() {
+            const cbs = getSheetCbs();
+            let checkedCount = 0;
+            cbs.forEach((cb) => {
+                if (cb.checked) checkedCount += 1;
+                const row = cb.closest('[data-sheet-manage-row]');
+                if (row) row.classList.toggle('selected', cb.checked);
+            });
+
+            if (selectAll) {
+                if (cbs.length === 0) {
+                    selectAll.checked = false;
+                    selectAll.indeterminate = false;
+                    selectAll.disabled = true;
+                } else if (checkedCount === cbs.length) {
+                    selectAll.checked = true;
+                    selectAll.indeterminate = false;
+                    selectAll.disabled = false;
+                } else if (checkedCount > 0) {
+                    selectAll.checked = false;
+                    selectAll.indeterminate = true;
+                    selectAll.disabled = false;
+                } else {
+                    selectAll.checked = false;
+                    selectAll.indeterminate = false;
+                    selectAll.disabled = false;
+                }
+            }
+
+            if (countEl) countEl.textContent = `${checkedCount}개 선택됨`;
+            if (totalEl) totalEl.textContent = String(cbs.length);
+            if (bulkDeleteBtn) bulkDeleteBtn.disabled = checkedCount === 0;
+        }
+
+        manager.addEventListener('change', (e) => {
+            if (e.target.matches('[data-sheet-select-all]')) {
+                const shouldCheck = e.target.checked;
+                getSheetCbs().forEach((cb) => {
+                    cb.checked = shouldCheck;
+                });
+                syncSheetSelection();
+            } else if (e.target.matches('[data-sheet-select-cb]')) {
+                syncSheetSelection();
+            }
+        });
+
+        manager.addEventListener('click', (e) => {
+            if (e.target.closest('[data-sheet-delete]')) {
+                setTimeout(syncSheetSelection, 450);
+            }
+        });
+
+        if (bulkDeleteBtn && bulkDeleteUrl) {
+            bulkDeleteBtn.addEventListener('click', async () => {
+                const checkedCbs = getSheetCbs().filter((cb) => cb.checked);
+                if (!checkedCbs.length) return;
+                if (!window.confirm(`선택한 악보 ${checkedCbs.length}개를 삭제하시겠습니까?`)) return;
+
+                bulkDeleteBtn.disabled = true;
+                const sheetIds = checkedCbs.map((cb) => Number(cb.value));
+
+                try {
+                    const resp = await fetch(bulkDeleteUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': getCsrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: JSON.stringify({ sheet_ids: sheetIds }),
+                    });
+                    const data = await resp.json();
+                    if (!resp.ok || !data.ok) {
+                        throw new Error(data.error || '악보 일괄 삭제 실패');
+                    }
+
+                    showToast(data.message || `선택한 악보 ${data.deleted_count}개가 삭제되었습니다.`);
+                    if (reloadOnBulk) {
+                        setTimeout(() => window.location.reload(), 350);
+                    } else {
+                        const deletedSet = new Set((data.deleted_ids || []).map(String));
+                        getSheetCbs().forEach((cb) => {
+                            if (deletedSet.has(String(cb.value))) {
+                                const row = cb.closest('[data-sheet-manage-row]');
+                                if (row) row.remove();
+                            }
+                        });
+                        syncSheetSelection();
+                        if (getSheetCbs().length === 0) {
+                            manager.remove();
+                        }
+                    }
+                } catch (err) {
+                    showToast(err.message || '일괄 삭제 중 오류가 발생했습니다.', 'error');
+                    syncSheetSelection();
+                }
+            });
+        }
+
+        syncSheetSelection();
     });
 
     /* ----------------------------------------------------------------------

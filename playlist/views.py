@@ -510,3 +510,52 @@ def sheet_delete(request, sheet_id):
 
     messages.success(request, f'"{label}" 악보가 삭제되었습니다.')
     return redirect(request.POST.get('next') or song.get_absolute_url())
+
+
+@ajax_or_login_required
+@require_POST
+def sheet_bulk_delete(request, pk):
+    song = get_object_or_404(Song, pk=pk)
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 요청 형식입니다.'}, status=400)
+        raw_ids = payload.get('sheet_ids', [])
+    else:
+        raw_ids = request.POST.getlist('sheet_ids')
+
+    sheet_ids = []
+    for raw_id in raw_ids:
+        try:
+            sheet_ids.append(int(raw_id))
+        except (TypeError, ValueError):
+            continue
+
+    if not sheet_ids:
+        return JsonResponse({'ok': False, 'error': '삭제할 악보를 선택해 주세요.'}, status=400)
+
+    sheets = list(song.sheets.filter(pk__in=sheet_ids))
+    deleted_ids = []
+    for sheet in sheets:
+        deleted_ids.append(sheet.pk)
+        if sheet.file:
+            sheet.file.delete(save=False)
+        sheet.delete()
+
+    if deleted_ids:
+        song.save(update_fields=['updated_at'])
+
+    if _is_ajax(request):
+        return JsonResponse(
+            {
+                'ok': True,
+                'deleted_ids': deleted_ids,
+                'deleted_count': len(deleted_ids),
+                'sheet_count': song.sheets.count(),
+                'message': f'선택한 악보 {len(deleted_ids)}개가 삭제되었습니다.',
+            }
+        )
+
+    messages.success(request, f'선택한 악보 {len(deleted_ids)}개가 삭제되었습니다.')
+    return redirect(request.POST.get('next') or song.get_absolute_url())
