@@ -20,6 +20,7 @@ db.sqlite3-journal
 # Environment variables & secrets
 .env
 .env.*
+!.env.example
 
 # Editor / IDE & OS files
 .vscode/

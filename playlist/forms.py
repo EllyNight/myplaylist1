@@ -1,6 +1,13 @@
 from django import forms
+from django.core.exceptions import ValidationError
 
-from .models import ALLOWED_SHEET_EXTENSIONS, SheetMusic, Song
+from .models import (
+    ALLOWED_SHEET_EXTENSIONS,
+    MAX_SHEET_FILE_SIZE_MB,
+    SheetMusic,
+    Song,
+    validate_sheet_file,
+)
 
 
 class SongForm(forms.ModelForm):
@@ -93,6 +100,15 @@ class SheetMusicUpdateForm(forms.ModelForm):
         }
 
 
+def validate_uploaded_sheet(uploaded_file):
+    """업로드된 악보 파일을 검증하고 (성공 여부, 한국어 에러 메시지)를 반환합니다."""
+    try:
+        validate_sheet_file(uploaded_file)
+    except ValidationError as exc:
+        return False, ' '.join(exc.messages)
+    return True, ''
+
+
 def is_allowed_sheet_file(uploaded_file):
-    name = (uploaded_file.name or '').lower()
-    return any(name.endswith(f'.{ext}') for ext in ALLOWED_SHEET_EXTENSIONS)
+    ok, _ = validate_uploaded_sheet(uploaded_file)
+    return ok

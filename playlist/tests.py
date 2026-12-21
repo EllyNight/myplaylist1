@@ -1,13 +1,15 @@
 import json
 import tempfile
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from playlist.models import SheetMusic, Song
+from playlist.models import MAX_SHEET_FILE_SIZE, SheetMusic, Song, validate_sheet_file
 
 User = get_user_model()
 
@@ -352,3 +354,70 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(set(data['deleted_ids']), {s1.pk, s2.pk})
         self.assertEqual(data['sheet_count'], 1)
         self.assertEqual(list(song.sheets.values_list('pk', flat=True)), [s3.pk])
+
+    def test_hidden_admin_url(self):
+        # Default /admin/ must be disabled (404)
+        self.assertEqual(self.client.get('/admin/').status_code, 404)
+        self.assertEqual(self.client.get('/admin/login/').status_code, 404)
+
+        # Configured ADMIN_URL must remain accessible
+        admin_resp = self.client.get(f'/{settings.ADMIN_URL}')
+        self.assertIn(admin_resp.status_code, (200, 302))
+
+    def test_sheet_file_validator_and_upload_enforcement(self):
+        # Uppercase allowed extensions should pass
+        validate_sheet_file(SimpleUploadedFile('score.PDF', b'%PDF-1.4', content_type='application/pdf'))
+        validate_sheet_file(SimpleUploadedFile('chart.PNG', b'\x89PNG\r\n\x1a\n', content_type='image/png'))
+
+        # Disallowed extensions must raise Korean ValidationError
+        for bad_name in ('malware.exe', 'notes.txt', 'script.php'):
+            with self.assertRaises(ValidationError) as ctx:
+                validate_sheet_file(SimpleUploadedFile(bad_name, b'bad'))
+            self.assertIn('지원하지 않는 파일 형식', ' '.join(ctx.exception.messages))
+
+        # File larger than 15MB must raise Korean ValidationError
+        class OversizedFile:
+            name = 'huge_score.pdf'
+            size = MAX_SHEET_FILE_SIZE + 1
+
+        with self.assertRaises(ValidationError) as ctx:
+            validate_sheet_file(OversizedFile())
+        self.assertIn('15MB', ' '.join(ctx.exception.messages))
+
+        # Upload view enforces both extension & 15MB limit
+        self.client.force_login(self.admin_user)
+        song = Song.objects.create(number=99, title='검증 테스트 곡', artist='테스터')
+
+        bad_ext_file = SimpleUploadedFile('danger.exe', b'MZ', content_type='application/octet-stream')
+        resp_ext = self.client.post(
+            reverse('playlist:sheet_upload', args=[song.pk]),
+            {'files': [bad_ext_file]},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp_ext.status_code, 400)
+        self.assertIn('지원하지 않는 파일 형식', resp_ext.json()['error'])
+        self.assertEqual(song.sheets.count(), 0)
+
+        oversized_upload = SimpleUploadedFile(
+            'too_big.pdf',
+            b'0' * (MAX_SHEET_FILE_SIZE + 1),
+            content_type='application/pdf',
+        )
+        resp_size = self.client.post(
+            reverse('playlist:sheet_upload', args=[song.pk]),
+            {'files': [oversized_upload]},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp_size.status_code, 400)
+        self.assertIn('15MB', resp_size.json()['error'])
+        self.assertEqual(song.sheets.count(), 0)
+
+        # Regular POST with invalid file returns redirect and error message
+        resp_post = self.client.post(
+            reverse('playlist:sheet_upload', args=[song.pk]),
+            {'files': [SimpleUploadedFile('bad.txt', b'hi', content_type='text/plain')]},
+            follow=True,
+        )
+        self.assertEqual(resp_post.status_code, 200)
+        self.assertContains(resp_post, '지원하지 않는 파일 형식')
+        self.assertEqual(song.sheets.count(), 0)

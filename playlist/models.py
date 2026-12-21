@@ -1,12 +1,30 @@
 import os
 
-from django.core.validators import FileExtensionValidator
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 
 
 ALLOWED_SHEET_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'webp']
 IMAGE_SHEET_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
+MAX_SHEET_FILE_SIZE_MB = 15
+MAX_SHEET_FILE_SIZE = MAX_SHEET_FILE_SIZE_MB * 1024 * 1024
+
+
+def validate_sheet_file(value):
+    """악보 업로드 파일 확장자(대소문자 무관) 및 최대 용량(15MB)을 검증합니다."""
+    if not value:
+        return
+    ext = os.path.splitext(value.name or '')[1].lower().lstrip('.')
+    if ext not in ALLOWED_SHEET_EXTENSIONS:
+        raise ValidationError(
+            '지원하지 않는 파일 형식입니다. PDF, PNG, JPG, JPEG, WEBP 파일만 업로드할 수 있습니다.'
+        )
+    file_size = getattr(value, 'size', 0) or 0
+    if file_size > MAX_SHEET_FILE_SIZE:
+        raise ValidationError(
+            f'파일 용량은 최대 {MAX_SHEET_FILE_SIZE_MB}MB 이하만 업로드할 수 있습니다.'
+        )
 
 
 class Song(models.Model):
@@ -97,7 +115,7 @@ class SheetMusic(models.Model):
     )
     file = models.FileField(
         upload_to='sheets/%Y/%m/',
-        validators=[FileExtensionValidator(allowed_extensions=ALLOWED_SHEET_EXTENSIONS)],
+        validators=[validate_sheet_file],
         verbose_name='악보 파일',
     )
     order = models.PositiveIntegerField(

@@ -118,8 +118,9 @@ if path not in sys.path:
 # Django 설정 모듈 및 배포 환경 변수 지정
 os.environ['DJANGO_SETTINGS_MODULE'] = 'django_project.settings'
 os.environ['DJANGO_DEBUG'] = 'False'
-# 보안을 위해 실제 운영 시 아래 시크릿 키를 충분히 긴 랜덤 문자열로 변경하는 것을 권장합니다.
-# os.environ['DJANGO_SECRET_KEY'] = '여기에-긴-랜덤-시크릿-키-입력'
+os.environ['DJANGO_ALLOWED_HOSTS'] = '내아이디.pythonanywhere.com'
+os.environ['DJANGO_SECRET_KEY'] = '여기에-새로-생성한-긴-랜덤-시크릿-키-입력'
+os.environ['DJANGO_ADMIN_URL'] = '나만의-숨긴-관리자-경로/'
 
 from django.core.wsgi import get_wsgi_application
 application = get_wsgi_application()
@@ -146,10 +147,42 @@ application = get_wsgi_application()
      - 검색, 필터 칩, 셋리스트 별표 토글 동작 확인
    - **곡 상세 및 악보 업로드 테스트:** `https://내아이디.pythonanywhere.com/song/1/`
      - PDF 또는 이미지 악보 업로드 후 인라인 뷰어·라이트박스·연주 모드 정상 출력 확인
-   - **관리자 페이지:** `https://내아이디.pythonanywhere.com/admin/`
-     - 3단계에서 만든 관리자 계정으로 로그인 확인
+   - **관리자 페이지:** `https://내아이디.pythonanywhere.com/나만의-숨긴-관리자-경로/`
+     - 보안을 위해 기본 `/admin/` 경로는 비활성화되어 있습니다(404). WSGI 파일에 지정한 `DJANGO_ADMIN_URL` 경로로 접속해 3단계에서 만든 관리자 계정으로 로그인합니다.
 
 > **오류 발생 시 확인:** Web 탭의 **Log files → Error log**를 클릭하면 실시간 파이썬/Django 에러 원인을 바로 확인할 수 있습니다.
+
+---
+
+## 보안 설정 적용 방법 (필수 체크리스트)
+
+운영 배포 시 아래 3가지를 반드시 적용해 주세요. (`DEBUG=False`일 때 HTTPS/보안 쿠키/헤더 옵션이 `settings.py`에서 자동 활성화됩니다.)
+
+### 1. 새 `SECRET_KEY` 생성하기
+PythonAnywhere Bash 콘솔(`playlist-env` 활성화 상태)에서 아래 한 줄 명령어를 실행해 출력된 문자열을 복사합니다.
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+### 2. WSGI 파일 상단에 환경 변수 등록
+**Web 탭 → Code → WSGI configuration file**을 열고, `get_wsgi_application()` 호출 **이전(상단)**에 아래 4개 환경 변수를 설정한 뒤 저장합니다. (전체 예시는 위 4-2절 참고, 템플릿은 루트의 `.env.example` 참고)
+
+```python
+os.environ['DJANGO_DEBUG'] = 'False'
+os.environ['DJANGO_SECRET_KEY'] = '1번에서-복사한-시크릿-키'
+os.environ['DJANGO_ALLOWED_HOSTS'] = '내아이디.pythonanywhere.com'
+os.environ['DJANGO_ADMIN_URL'] = '나만의-숨긴-관리자-경로/'  # 끝에 슬래시 / 포함 권장
+```
+
+- `DJANGO_DEBUG = 'False'`로 설정하면 `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `SESSION_COOKIE_HTTPONLY`, `SECURE_CONTENT_TYPE_NOSNIFF`, `SECURE_BROWSER_XSS_FILTER`, `SECURE_SSL_REDIRECT`, `SECURE_PROXY_SSL_HEADER`, HSTS 옵션이 자동 적용됩니다.
+- PDF 악보 인라인 임베드 뷰어가 정상 동작하도록 `X_FRAME_OPTIONS = 'SAMEORIGIN'`은 유지됩니다.
+- 기존 `/admin/` 경로는 자동 차단(404)되어 봇의 무차별 대입 공격을 줄여 줍니다.
+
+### 3. PythonAnywhere Web 탭에서 `Force HTTPS` 활성화
+1. **Web 탭**을 아래로 내려 **Security** 섹션을 찾습니다.
+2. **Force HTTPS** 토글 스위치를 **Enabled(켜짐)**로 변경합니다.
+3. 페이지 상단의 초록색 **Reload `내아이디.pythonanywhere.com`** 버튼을 클릭해 설정을 반영합니다.
 
 ---
 

@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .forms import SongForm, is_allowed_sheet_file
+from .forms import SongForm, validate_uploaded_sheet
 from .models import ALLOWED_SHEET_EXTENSIONS, SheetMusic, Song
 
 
@@ -51,8 +51,9 @@ def _save_uploaded_sheets(song, files, labels=None, fallback_label=''):
     rejected = []
 
     for idx, uploaded_file in enumerate(files):
-        if not is_allowed_sheet_file(uploaded_file):
-            rejected.append(uploaded_file.name)
+        is_valid, err_msg = validate_uploaded_sheet(uploaded_file)
+        if not is_valid:
+            rejected.append(f'{uploaded_file.name} ({err_msg})')
             continue
 
         raw_label = labels[idx].strip() if idx < len(labels) and labels[idx] else ''
@@ -182,7 +183,7 @@ def song_create(request):
             if rejected:
                 messages.warning(
                     request,
-                    f'지원하지 않는 파일 형식은 제외되었습니다: {", ".join(rejected)}',
+                    f'업로드에서 제외된 파일이 있습니다: {", ".join(rejected)}',
                 )
             return redirect('playlist:song_detail', pk=song.pk)
     else:
@@ -220,7 +221,7 @@ def song_edit(request, pk):
             if rejected:
                 messages.warning(
                     request,
-                    f'지원하지 않는 파일 형식은 제외되었습니다: {", ".join(rejected)}',
+                    f'업로드에서 제외된 파일이 있습니다: {", ".join(rejected)}',
                 )
             return redirect('playlist:song_detail', pk=song.pk)
     else:
@@ -424,23 +425,24 @@ def sheet_upload(request, pk):
     )
 
     if _is_ajax(request):
-        return JsonResponse(
-            {
-                'ok': len(created) > 0,
-                'created': [_serialize_sheet(s) for s in created],
-                'rejected': rejected,
-                'sheet_count': song.sheets.count(),
-            },
-            status=200 if created else 400,
-        )
+        payload = {
+            'ok': len(created) > 0,
+            'created': [_serialize_sheet(s) for s in created],
+            'rejected': rejected,
+            'sheet_count': song.sheets.count(),
+        }
+        if not created and rejected:
+            payload['error'] = f'업로드 실패: {", ".join(rejected)}'
+        return JsonResponse(payload, status=200 if created else 400)
 
     if created:
         messages.success(request, f'악보 {len(created)}개가 업로드되었습니다.')
     if rejected:
-        messages.warning(
-            request,
-            f'지원하지 않는 파일 형식(PDF/PNG/JPG/JPEG/WEBP만 가능): {", ".join(rejected)}',
-        )
+        msg = f'업로드에서 제외된 파일이 있습니다: {", ".join(rejected)}'
+        if created:
+            messages.warning(request, msg)
+        else:
+            messages.error(request, msg)
     return redirect(request.POST.get('next') or song.get_absolute_url())
 
 

@@ -860,6 +860,7 @@
         const listEl = zone.parentElement.querySelector('[data-staged-list]');
         const submitWrap = zone.parentElement.querySelector('[data-staged-submit-wrap]');
         const allowed = ['pdf', 'png', 'jpg', 'jpeg', 'webp'];
+        const maxFileSize = 15 * 1024 * 1024;
         let dt = new DataTransfer();
 
         function cleanStem(filename) {
@@ -915,19 +916,27 @@
         }
 
         function addFiles(fileList) {
-            let rejected = 0;
+            let rejectedExt = 0;
+            let rejectedSize = 0;
             Array.from(fileList).forEach((file) => {
                 const ext = (file.name.split('.').pop() || '').toLowerCase();
                 if (!allowed.includes(ext)) {
-                    rejected += 1;
+                    rejectedExt += 1;
+                    return;
+                }
+                if (file.size > maxFileSize) {
+                    rejectedSize += 1;
                     return;
                 }
                 dt.items.add(file);
             });
             input.files = dt.files;
             renderStaged();
-            if (rejected > 0) {
-                showToast('PDF, PNG, JPG, JPEG, WEBP 파일만 업로드할 수 있습니다.', 'error');
+            if (rejectedExt > 0) {
+                showToast('지원하지 않는 파일 형식입니다. PDF, PNG, JPG, JPEG, WEBP 파일만 업로드할 수 있습니다.', 'error');
+            }
+            if (rejectedSize > 0) {
+                showToast('파일 용량은 최대 15MB 이하만 업로드할 수 있습니다.', 'error');
             }
         }
 

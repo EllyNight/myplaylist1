@@ -29,7 +29,7 @@ flowchart TD
 
     Router -->|"/"| PlaylistUrls["playlist/urls.py"]
     Router -->|"/blog/"| BlogUrls["blog/urls.py (기존 앱 유지)"]
-    Router -->|"/admin/"| DjangoAdmin["Django Admin (Song + SheetMusicInline)"]
+    Router -->|"/{DJANGO_ADMIN_URL}"| DjangoAdmin["Django Admin (Song + SheetMusicInline, 기본 /admin/ 비활성화)"]
     Router -->|"/media/ (DEBUG=True)"| MediaFiles["media/sheets/YYYY/MM/"]
 
     PlaylistUrls --> PublicViews["공개 뷰: song_list, song_detail"]
@@ -59,8 +59,9 @@ flowchart TD
 work5/
 ├── manage.py                         # Django CLI 엔트리포인트
 ├── requirements.txt                  # 핵심 패키지 (Django==5.2.20, Pillow>=10.4.0)
-├── .gitignore                        # db.sqlite3, /staticfiles/, /media/, __pycache__ 등 제외
-├── DEPLOY_PYTHONANYWHERE.md          # PythonAnywhere 단계별 배포 매뉴얼
+├── .env.example                      # 운영 환경 변수 템플릿 (SECRET_KEY, DEBUG, ALLOWED_HOSTS, ADMIN_URL)
+├── .gitignore                        # db.sqlite3, /staticfiles/, /media/, .env 등 제외 (!.env.example 추적)
+├── DEPLOY_PYTHONANYWHERE.md          # PythonAnywhere 단계별 배포·보안 설정 매뉴얼
 ├── README.md                         # 프로젝트 작동 구조 문서 (현재 파일)
 ├── db.sqlite3                        # 로컬 SQLite 데이터베이스 (Git 제외)
 ├── staticfiles/                      # collectstatic 수집 결과 (Git 제외)
@@ -72,13 +73,15 @@ work5/
 │   └── asgi.py                       # ASGI 진입점
 ├── playlist/
 │   ├── apps.py                       # PlaylistConfig ('Piano/Band Playlist')
-│   ├── models.py                     # Song, SheetMusic 모델 및 is_pdf() / is_image() 메서드
-│   ├── forms.py                      # SongForm, SheetMusicUpdateForm, 확장자 검증 헬퍼
+│   ├── models.py                     # Song, SheetMusic 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
+│   ├── forms.py                      # SongForm, SheetMusicUpdateForm, validate_uploaded_sheet 헬퍼
 │   ├── admin.py                      # SongAdmin(SheetMusicInline 포함), SheetMusicAdmin
 │   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
 │   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집 자동화 테스트 (6개)
-│   ├── migrations/0001_initial.py    # Song, SheetMusic 초기 마이그레이션
+│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안 자동화 테스트 (8개)
+│   ├── migrations/
+│   │   ├── 0001_initial.py           # Song, SheetMusic 초기 마이그레이션
+│   │   └── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
 │   ├── management/commands/
 │   │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
 │   ├── templates/playlist/
@@ -132,7 +135,7 @@ erDiagram
   - `extension` / `filename` 프로퍼티로 파일 확장자·이름을 추출합니다.
   - `is_pdf()`: `.pdf` 여부 반환 → 템플릿에서 동일 출처 `<iframe>` 인라인 PDF 뷰어 렌더링.
   - `is_image()`: `.png`, `.jpg`, `.jpeg`, `.webp` 여부 반환 → 템플릿에서 고해상도 미리보기 및 라이트박스 렌더링.
-  - 업로드 시 `FileExtensionValidator(allowed_extensions=['pdf', 'png', 'jpg', 'jpeg', 'webp'])`와 폼/뷰 헬퍼 `is_allowed_sheet_file()`로 허용 확장자를 이중 검증합니다.
+  - 업로드 시 커스텀 Validator `validate_sheet_file`(`playlist/models.py`)과 `validate_uploaded_sheet()` 헬퍼(`playlist/forms.py`)로 **확장자(대소문자 무관 `pdf`, `png`, `jpg`, `jpeg`, `webp`)** 및 **최대 파일 용량(`15MB` 이하)**을 백엔드에서 강제 검증하며, 위반 시 한국어 에러 메시지를 반환합니다.
 - **Admin 연동 (`playlist/admin.py`):** `SongAdmin`에 `SheetMusicInline(TabularInline)`이 포함되어 있어 관리자 페이지에서도 곡과 악보를 한 화면에서 관리할 수 있습니다.
 
 ---
@@ -156,7 +159,7 @@ erDiagram
 | `/sheet/<sheet_id>/update/` | POST | `sheet_update` (`playlist:sheet_update`) | 로그인(AJAX 403) | 개별 악보 라벨·표시 순서 수정 |
 | `/sheet/<sheet_id>/delete/` | POST | `sheet_delete` (`playlist:sheet_delete`) | 로그인(AJAX 403) | 개별 악보 파일 및 DB 레코드 삭제 |
 | `/blog/` | GET | `blog.urls` | 공개 | 기존 블로그 앱 유지 |
-| `/admin/` | GET/POST | `admin.site.urls` | 관리자 | Django 기본 관리자 페이지 |
+| `/{ADMIN_URL}` | GET/POST | `admin.site.urls` | 관리자 | 숨겨진 Django 관리자 페이지 (기본 `'studio-manage-admin/'`, 기존 `/admin/`은 `404` 차단) |
 
 > 악보 업로드·수정·삭제나 곡 일괄 변경이 발생하면 `Song.updated_at`을 갱신하여 메인 페이지의 **최근 수정순** 정렬에 즉시 반영됩니다.
 
@@ -203,24 +206,37 @@ erDiagram
 - **이미지 악보:** 고해상도 미리보기 + 클릭 시 전체화면 라이트박스(확대/축소 `40%–260%`, 이전/다음 이동, 키보드 단축키 `Esc`, `←/→`, `+/-`, `0`).
 - **PDF 악보:** `X_FRAME_OPTIONS = 'SAMEORIGIN'` 설정 기반 인라인 `<iframe>` 뷰어 + 새 탭 전체화면 열기/다운로드 버튼.
 - **연주 모드 (Performance Mode):** Fullscreen API로 모든 악보(이미지+PDF)를 한 번에 넘기며 볼 수 있으며, 상단바 숨기기/보이기 토글을 지원해 태블릿 연주 환경에 최적화되어 있습니다.
-- **다중 드래그 앤 드롭 업로드:** `DataTransfer` 객체로 여러 파일을 스테이징하며 파일별 악보 라벨을 업로드 전에 편집하거나 개별 제외할 수 있습니다.
+- **다중 드래그 앤 드롭 업로드:** `DataTransfer` 객체로 여러 파일을 스테이징하며 파일별 악보 라벨을 업로드 전에 편집하거나 개별 제외할 수 있습니다. 클라이언트에서도 비허용 확장자 및 `15MB` 초과 파일을 즉시 차단·안내하며, 백엔드 `validate_sheet_file`로 이중 검증합니다.
 - **등록 악보 일괄 관리 (`[data-sheet-manager]`):** 곡 상세와 수정 페이지 모두에서 `악보 전체 선택` 체크박스, 선택 개수 표시, `선택 삭제` 버튼으로 여러 악보를 한 번에 삭제할 수 있습니다.
 
 ---
 
-## 8. 주요 설정 (`django_project/settings.py`)
+## 8. 주요 설정 및 배포 보안 (`django_project/settings.py`)
+
+환경 변수 템플릿은 루트의 [.env.example](.env.example)에 정리되어 있으며, 실제 비밀 값이 담긴 `.env` 파일은 `.gitignore`로 제외됩니다(`!.env.example`로 템플릿만 추적).
 
 | 설정 | 값 / 동작 |
 | --- | --- |
 | `LANGUAGE_CODE` / `TIME_ZONE` | `'ko-kr'` / `'Asia/Seoul'` |
-| `DEBUG` | 환경 변수 `DJANGO_DEBUG`로 제어 (기본값 `True`, 배포 시 `False`) |
+| `DEBUG` | `os.environ.get('DJANGO_DEBUG', 'True').lower() == 'true'` (로컬 기본 `True`, 배포 시 `False`) |
 | `SECRET_KEY` | 환경 변수 `DJANGO_SECRET_KEY` 우선 사용 (로컬 기본값 폴백) |
-| `ALLOWED_HOSTS` | `['127.0.0.1', 'localhost', '.pythonanywhere.com']` |
+| `ALLOWED_HOSTS` | 환경 변수 `DJANGO_ALLOWED_HOSTS`(쉼표 구분) 지원, 미설정 시 `['127.0.0.1', 'localhost', '.pythonanywhere.com']` |
+| `ADMIN_URL` | 환경 변수 `DJANGO_ADMIN_URL` 지원 (기본 `'studio-manage-admin/'`, 선행 `/` 제거·후행 `/` 자동 보장, 기존 `/admin/` 차단) |
 | `CSRF_TRUSTED_ORIGINS` | `['https://*.pythonanywhere.com']` |
 | `STATIC_URL` / `STATIC_ROOT` | `'/static/'` / `BASE_DIR / 'staticfiles'` |
 | `MEDIA_URL` / `MEDIA_ROOT` | `'/media/'` / `BASE_DIR / 'media'` |
 | `X_FRAME_OPTIONS` | `'SAMEORIGIN'` (PDF 동일 출처 `<iframe>` 임베드 허용) |
 | `LOGIN_URL` / `LOGIN_REDIRECT_URL` / `LOGOUT_REDIRECT_URL` | `'/login/'` / `'/'` / `'/'` |
+
+### 운영 전용 보안 옵션 (`if not DEBUG:`)
+
+`DJANGO_DEBUG=False`로 실행되면 아래 HTTPS·쿠키·헤더 보안 설정이 자동 활성화됩니다.
+
+- `SESSION_COOKIE_SECURE = True`, `CSRF_COOKIE_SECURE = True`, `SESSION_COOKIE_HTTPONLY = True`
+- `SECURE_CONTENT_TYPE_NOSNIFF = True`, `SECURE_BROWSER_XSS_FILTER = True`
+- `X_FRAME_OPTIONS = 'SAMEORIGIN'` (인라인 PDF 악보 뷰어 유지를 위해 유지; `check --deploy`의 `security.W019`는 의도된 경고)
+- `SECURE_SSL_REDIRECT = True`, `SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')`
+- `SECURE_HSTS_SECONDS = 31536000`, `SECURE_HSTS_INCLUDE_SUBDOMAINS = True`, `SECURE_HSTS_PRELOAD = True`
 
 ---
 
@@ -249,16 +265,20 @@ python manage.py runserver 127.0.0.1:8000
 
 ```powershell
 python manage.py check
+# 배포 보안 점검 (PowerShell에서 DJANGO_DEBUG=False 및 운영용 DJANGO_SECRET_KEY 설정 후 실행)
+$env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"); python manage.py check --deploy
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 6개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 8개 항목을 검증합니다.
 1. `seed_songs` 151곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
 4. 악보(PDF/PNG) 다중 업로드, `is_pdf()`/`is_image()`, 라벨·순서 수정 및 삭제
 5. 곡 다중 선택 일괄 변경(`bulk_update_songs`) DB·통계 반영
 6. 전체 선택/반전 UI 노출 및 악보 일괄 삭제(`sheet_bulk_delete`) 검증
+7. 기본 `/admin/` `404` 차단 및 숨긴 `settings.ADMIN_URL` 접근 확인
+8. `validate_sheet_file` 대소문자 확장자·비허용 확장자·`15MB` 초과 파일 차단 및 업로드 뷰 한국어 에러 응답 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.
