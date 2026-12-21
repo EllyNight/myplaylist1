@@ -4,7 +4,7 @@
 
 - **공개 열람(Read-Only):** 누구나 플레이리스트 검색·필터·정렬, 악보 인라인 뷰어, 확대 라이트박스, 연주 모드를 사용할 수 있습니다.
 - **관리자 전용 편집:** 회원가입 없이 슈퍼유저(관리자) 로그인 후에만 곡 CRUD, 다중 선택 일괄 편집/전체 선택, 악보 다중 업로드/라벨·순서 수정/일괄 삭제, 셋리스트 즐겨찾기 토글이 활성화됩니다.
-- **배포 호환:** PythonAnywhere 무료 호스팅(`내아이디.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
+- **배포 호환:** PythonAnywhere 무료 호스팅(`EllyNight.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
 
 ---
 
