@@ -162,12 +162,14 @@
 
         const state = {
             q: (songsContainer.dataset.initQ || '').trim(),
+            genre: (songsContainer.dataset.initGenre || 'ALL').toUpperCase(),
             categories: initCategories,
             status: songsContainer.dataset.initStatus || 'ALL',
             hasSheets: songsContainer.dataset.initHasSheets === '1',
             setlistOnly: songsContainer.dataset.initSetlist === '1',
             sort: songsContainer.dataset.initSort || 'number',
         };
+        const isServerFiltered = songsContainer.dataset.serverFiltered === '1';
 
         // Restore view mode
         const savedView = localStorage.getItem('pb_playlist_view') || 'list';
@@ -185,6 +187,9 @@
         });
 
         function syncChipUI() {
+            document.querySelectorAll('[data-filter-genre]').forEach((chip) => {
+                chip.classList.toggle('active', chip.dataset.filterGenre === state.genre);
+            });
             document.querySelectorAll('[data-filter-category]').forEach((chip) => {
                 const val = chip.dataset.filterCategory;
                 if (val === 'ALL') {
@@ -245,6 +250,24 @@
             return selectedCats.every((part) => itemParts.includes(part));
         }
 
+        function matchesGenre(itemGenre, selectedGenre) {
+            if (!selectedGenre || selectedGenre === 'ALL') return true;
+            if (selectedGenre === 'UNSET') return !itemGenre;
+            return itemGenre === selectedGenre;
+        }
+
+        function buildQueryString() {
+            const params = new URLSearchParams();
+            if (state.q) params.set('q', state.q);
+            if (state.genre && state.genre !== 'ALL') params.set('genre', state.genre);
+            if (state.categories.length > 0) params.set('category', state.categories.join(','));
+            if (state.status !== 'ALL') params.set('status', state.status);
+            if (state.hasSheets) params.set('has_sheets', '1');
+            if (state.setlistOnly) params.set('setlist', '1');
+            if (state.sort !== 'number') params.set('sort', state.sort);
+            return params.toString();
+        }
+
         function applyFilters() {
             syncChipUI();
             const query = state.q.toLowerCase();
@@ -254,6 +277,7 @@
             items.forEach((item) => {
                 const title = (item.dataset.title || '').toLowerCase();
                 const artist = (item.dataset.artist || '').toLowerCase();
+                const genre = (item.dataset.genre || '').toUpperCase();
                 const catParts = item.dataset.categoryParts || item.dataset.category || '';
                 const status = item.dataset.status || '';
                 const sheetCount = Number(item.dataset.sheets || 0);
@@ -261,6 +285,7 @@
 
                 let show = true;
                 if (query && !title.includes(query) && !artist.includes(query)) show = false;
+                if (show && !matchesGenre(genre, state.genre)) show = false;
                 if (show && !matchesCategory(catParts, state.categories)) show = false;
                 if (show && state.status !== 'ALL' && status !== state.status) show = false;
                 if (show && state.hasSheets && sheetCount === 0) show = false;
@@ -278,16 +303,18 @@
             }
 
             // Sync URL query params cleanly
-            const params = new URLSearchParams();
-            if (state.q) params.set('q', state.q);
-            if (state.categories.length > 0) params.set('category', state.categories.join(','));
-            if (state.status !== 'ALL') params.set('status', state.status);
-            if (state.hasSheets) params.set('has_sheets', '1');
-            if (state.setlistOnly) params.set('setlist', '1');
-            if (state.sort !== 'number') params.set('sort', state.sort);
-            const qs = params.toString();
+            const qs = buildQueryString();
             const newUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
             window.history.replaceState(null, '', newUrl);
+        }
+
+        function applyOrReloadFilters() {
+            if (isServerFiltered) {
+                const qs = buildQueryString();
+                window.location.href = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+                return;
+            }
+            applyFilters();
         }
 
         window.__applyPlaylistFilters = applyFilters;
@@ -318,6 +345,13 @@
             });
         }
 
+        document.querySelectorAll('[data-filter-genre]').forEach((chip) => {
+            chip.addEventListener('click', () => {
+                state.genre = chip.dataset.filterGenre;
+                applyOrReloadFilters();
+            });
+        });
+
         document.querySelectorAll('[data-filter-category]').forEach((chip) => {
             chip.addEventListener('click', () => {
                 const val = chip.dataset.filterCategory;
@@ -328,7 +362,7 @@
                 } else {
                     state.categories = [...state.categories, val];
                 }
-                applyFilters();
+                applyOrReloadFilters();
             });
         });
 
@@ -336,7 +370,7 @@
             chip.addEventListener('click', () => {
                 const val = chip.dataset.filterStatus;
                 state.status = state.status === val ? 'ALL' : val;
-                applyFilters();
+                applyOrReloadFilters();
             });
         });
 
@@ -344,7 +378,7 @@
             chip.addEventListener('click', () => {
                 const key = chip.dataset.filterToggle;
                 state[key] = !state[key];
-                applyFilters();
+                applyOrReloadFilters();
             });
         });
 
@@ -352,6 +386,7 @@
         document.querySelectorAll('[data-stat-shortcut]').forEach((card) => {
             card.addEventListener('click', () => {
                 const action = card.dataset.statShortcut;
+                state.genre = 'ALL';
                 state.categories = [];
                 state.status = 'ALL';
                 state.hasSheets = false;
@@ -359,18 +394,23 @@
                 if (action === 'sheets') state.hasSheets = true;
                 if (action === 'ready') state.status = 'READY';
                 if (action === 'setlist') state.setlistOnly = true;
-                applyFilters();
+                applyOrReloadFilters();
             });
         });
 
         if (resetFiltersBtn) {
             resetFiltersBtn.addEventListener('click', () => {
                 state.q = '';
+                state.genre = 'ALL';
                 state.categories = [];
                 state.status = 'ALL';
                 state.hasSheets = false;
                 state.setlistOnly = false;
                 state.sort = 'number';
+                if (isServerFiltered) {
+                    window.location.href = window.location.pathname;
+                    return;
+                }
                 sortItems();
                 applyFilters();
             });
@@ -392,6 +432,7 @@
         const bulkCountEl = document.getElementById('bulk-selected-count');
         const bulkStatusSelect = document.getElementById('bulk-status-select');
         const bulkCategorySelect = document.getElementById('bulk-category-select');
+        const bulkGenreSelect = document.getElementById('bulk-genre-select');
         const bulkSetlistSelect = document.getElementById('bulk-setlist-select');
         const bulkApplyBtn = document.getElementById('bulk-apply-btn');
         const bulkClearBtn = document.getElementById('bulk-clear-btn');
@@ -487,6 +528,7 @@
                 lastClickedSongCb = null;
                 if (bulkStatusSelect) bulkStatusSelect.value = '';
                 if (bulkCategorySelect) bulkCategorySelect.value = '';
+                if (bulkGenreSelect) bulkGenreSelect.value = '';
                 if (bulkSetlistSelect) bulkSetlistSelect.value = '';
                 syncBulkUI();
             }
@@ -563,10 +605,11 @@
 
                     const status = bulkStatusSelect ? bulkStatusSelect.value : '';
                     const category = bulkCategorySelect ? bulkCategorySelect.value : '';
+                    const genre = bulkGenreSelect ? bulkGenreSelect.value : '';
                     const setlist = bulkSetlistSelect ? bulkSetlistSelect.value : '';
 
-                    if (!status && !category && !setlist) {
-                        showToast('변경할 연습 상태, 카테고리 또는 셋리스트 옵션을 선택해 주세요.', 'amber');
+                    if (!status && !category && !genre && !setlist) {
+                        showToast('변경할 연습 상태, 카테고리, 장르 또는 셋리스트 옵션을 선택해 주세요.', 'amber');
                         return;
                     }
 
@@ -586,6 +629,7 @@
                                 song_ids: songIds,
                                 status,
                                 category,
+                                genre,
                                 setlist,
                             }),
                         });
@@ -625,6 +669,20 @@
                                 }
                             }
 
+                            if (typeof applied.genre === 'string') {
+                                row.dataset.genre = applied.genre;
+                                const genreBadge = row.querySelector('[data-badge-genre]');
+                                if (genreBadge) {
+                                    if (applied.genre) {
+                                        genreBadge.className = `badge badge-genre-${applied.genre}`;
+                                        genreBadge.textContent = applied.genre_display;
+                                    } else {
+                                        genreBadge.className = 'badge badge-genre-empty';
+                                        genreBadge.textContent = '';
+                                    }
+                                }
+                            }
+
                             if (typeof applied.is_setlist === 'boolean') {
                                 row.dataset.setlist = applied.is_setlist ? '1' : '0';
                                 const starBtn = row.querySelector('[data-toggle-setlist]');
@@ -657,6 +715,7 @@
 
                         if (bulkStatusSelect) bulkStatusSelect.value = '';
                         if (bulkCategorySelect) bulkCategorySelect.value = '';
+                        if (bulkGenreSelect) bulkGenreSelect.value = '';
                         if (bulkSetlistSelect) bulkSetlistSelect.value = '';
 
                         sortItems();

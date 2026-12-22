@@ -40,6 +40,9 @@
                 {% for code, label in song.category_badges %}
                 <span class="badge badge-cat-{{ code }}">{{ label }}</span>
                 {% endfor %}
+                {% if song.genre %}
+                <span class="badge badge-genre-{{ song.genre }}">{{ song.get_genre_display }}</span>
+                {% endif %}
                 <span id="detail-status-badge" class="badge badge-status-{{ song.status }}">{{ song.get_status_display }}</span>
                 {% if sheets %}
                 <span class="badge badge-sheet">악보 {{ sheets|length }}개</span>
@@ -112,6 +115,17 @@
         <div class="meta-tile">
             <div class="meta-tile-label">템포 (BPM)</div>
             <div class="meta-tile-value" id="detail-song-bpm">{% if song.bpm %}{{ song.bpm }} BPM{% else %}미지정{% endif %}</div>
+        </div>
+
+        <div class="meta-tile">
+            <div class="meta-tile-label">장르 (Genre)</div>
+            <div class="meta-tile-value" id="detail-song-genre">
+                {% if song.genre %}
+                <span class="badge badge-genre-{{ song.genre }}">{{ song.get_genre_display }}</span>
+                {% else %}
+                <span style="color: var(--text-muted); font-weight: 400;">미분류</span>
+                {% endif %}
+            </div>
         </div>
 
         <div class="meta-tile">

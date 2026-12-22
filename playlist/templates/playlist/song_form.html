@@ -65,6 +65,12 @@
             </div>
 
             <div class="form-group">
+                <label class="form-label" for="{{ form.genre.id_for_label }}">장르</label>
+                {{ form.genre }}
+                {% for error in form.genre.errors %}<span class="form-error">{{ error }}</span>{% endfor %}
+            </div>
+
+            <div class="form-group">
                 <label class="form-label" for="{{ form.song_key.id_for_label }}">연주 키 (Key)</label>
                 {{ form.song_key }}
                 <span class="form-help">예: 원키, +2키, -1키, Cm</span>

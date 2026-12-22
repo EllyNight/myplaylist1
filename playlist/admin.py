@@ -18,6 +18,7 @@ class SongAdmin(admin.ModelAdmin):
         'title',
         'artist',
         'category',
+        'genre',
         'status',
         'song_key',
         'bpm',
@@ -27,9 +28,9 @@ class SongAdmin(admin.ModelAdmin):
         'updated_at',
     )
     list_display_links = ('title',)
-    list_filter = ('category', 'status', 'is_setlist', 'is_ai_scanned')
+    list_filter = ('category', 'genre', 'status', 'is_setlist', 'is_ai_scanned')
     search_fields = ('title', 'artist', 'song_key', 'memo')
-    list_editable = ('category', 'status', 'is_setlist', 'is_ai_scanned')
+    list_editable = ('category', 'genre', 'status', 'is_setlist', 'is_ai_scanned')
     ordering = ('number', 'title')
     inlines = [SheetMusicInline]
 

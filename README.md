@@ -79,7 +79,7 @@ work5/
 │   ├── admin.py                      # SongAdmin(SheetMusicInline 포함), SheetMusicAdmin
 │   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
 │   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리/메모링크·PDF뷰어/AI스캔 테스트 (16개)
+│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리/메모링크·PDF뷰어/AI스캔/장르 테스트 (17개)
 │   ├── services/
 │   │   ├── __init__.py
 │   │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
@@ -90,7 +90,8 @@ work5/
 │   │   ├── 0001_initial.py           # Song, SheetMusic 초기 마이그레이션
 │   │   ├── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
 │   │   ├── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
-│   │   └── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
+│   │   ├── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
+│   │   └── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
 │   ├── management/commands/
 │   │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
 │   ├── templates/playlist/
@@ -122,6 +123,7 @@ erDiagram
         CharField artist "아티스트"
         CharField category "PIANO | BAND | BOTH | VOCAL | PIANO_VOCAL | BAND_VOCAL | ALL"
         CharField status "READY | PRACTICING | PLANNED"
+        CharField genre "KPOP | JPOP | POP | OTHER | '' (미분류)"
         CharField song_key "연주 키 (예: 원키, +2키, Cm)"
         PositiveIntegerField bpm "템포 BPM (nullable)"
         URLField reference_url "참고 영상 링크"
@@ -203,6 +205,7 @@ erDiagram
 - 각 곡 항목(`<article class="song-item">`)에 `data-song-id`, `data-number`, `data-title`, `data-artist`, `data-category`, `data-status`, `data-sheets`, `data-setlist`, `data-updated` 속성을 부여합니다.
 - [app.js](playlist/static/playlist/js/app.js)가 이 속성을 읽어 **서버 재요청 없이 즉시** 다음 기능을 수행합니다.
   - 곡 제목/아티스트 실시간 검색
+  - 장르(`전체` / `K-POP` / `J-POP` / `POP` / `기타` / `미분류`, GET `?genre=...` 서버·클라이언트 조합 필터 지원)
   - 카테고리(`전체` / `Piano` / `Band` / `Vocal` — **중복 토글 지원**, 예: `Piano` + `Vocal` 동시 선택 시 둘 다 포함한 곡 필터링), 토글(`악보 있음` / `셋리스트만 보기`), 연습 상태별 필터 조합
   - 정렬(`번호순` / `제목순` / `아티스트순` / `최근 수정순`)
   - URL 쿼리 파라미터 동기화(`history.replaceState`) 및 통계 카드 클릭 숏컷
@@ -284,7 +287,7 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 16개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 17개 항목을 검증합니다.
 1. `seed_songs` 151곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -301,6 +304,7 @@ python manage.py test playlist -v 2
 14. AI 스캔 API 오류 시 `is_ai_scanned=False` 유지 검증
 15. 일괄 AI 스캔 이미 스캔된 곡 건너뜀, 비어 있는 `bpm`/`song_key`만 채움 및 요약 메시지 검증
 16. `gemini-helium` 기본 모델 및 `thinking_level=low` 설정 전달 검증
+17. 곡 장르(`KPOP`/`JPOP`/`POP`/`OTHER`/`UNSET`) 폼·상세 표시, GET 조합 필터 및 일괄 장르 변경 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

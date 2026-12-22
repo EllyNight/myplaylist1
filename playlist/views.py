@@ -4,7 +4,7 @@ import os
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, F, Max
+from django.db.models import Count, F, Max, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -107,23 +107,72 @@ def _get_playlist_stats():
 # ---------------------------------------------------------------------------
 
 def song_list(request):
-    songs = (
-        Song.objects.annotate(sheet_count=Count('sheets'))
-        .order_by(F('number').asc(nulls_last=True), 'title', 'id')
+    songs = Song.objects.annotate(sheet_count=Count('sheets'))
+
+    q = request.GET.get('q', '').strip()
+    genre = request.GET.get('genre', 'ALL').strip().upper() or 'ALL'
+    category = request.GET.get('category', 'ALL').strip().upper() or 'ALL'
+    status = request.GET.get('status', 'ALL').strip().upper() or 'ALL'
+    has_sheets = request.GET.get('has_sheets', '') == '1'
+    setlist = request.GET.get('setlist', '') == '1'
+    sort = request.GET.get('sort', 'number').strip() or 'number'
+
+    valid_genres = set(dict(Song.Genre.choices).keys())
+    if genre != 'ALL' and genre != 'UNSET' and genre not in valid_genres:
+        genre = 'ALL'
+
+    has_active_filter = bool(
+        q or genre != 'ALL' or category != 'ALL' or status != 'ALL' or has_sheets or setlist
     )
+
+    if q:
+        songs = songs.filter(Q(title__icontains=q) | Q(artist__icontains=q))
+    if genre == 'UNSET':
+        songs = songs.filter(genre='')
+    elif genre in valid_genres:
+        songs = songs.filter(genre=genre)
+    if category != 'ALL':
+        requested_parts = [p.strip() for p in category.split(',') if p.strip() in ('PIANO', 'BAND', 'VOCAL')]
+        if requested_parts:
+            matching_codes = [
+                code
+                for code, parts in Song.CATEGORY_PARTS_MAP.items()
+                if all(part in parts for part in requested_parts)
+            ]
+            songs = songs.filter(category__in=matching_codes)
+    valid_statuses = set(dict(Song.Status.choices).keys())
+    if status in valid_statuses:
+        songs = songs.filter(status=status)
+    if has_sheets:
+        songs = songs.filter(sheet_count__gt=0)
+    if setlist:
+        songs = songs.filter(is_setlist=True)
+
+    if sort == 'title':
+        songs = songs.order_by('title', 'id')
+    elif sort == 'artist':
+        songs = songs.order_by('artist', 'title', 'id')
+    elif sort == 'updated':
+        songs = songs.order_by('-updated_at', 'id')
+    else:
+        sort = 'number'
+        songs = songs.order_by(F('number').asc(nulls_last=True), 'title', 'id')
 
     context = {
         'songs': songs,
         'stats': _get_playlist_stats(),
+        'server_filtered': has_active_filter,
         'initial_filters': {
-            'q': request.GET.get('q', '').strip(),
-            'category': request.GET.get('category', 'ALL').upper(),
-            'status': request.GET.get('status', 'ALL').upper(),
-            'has_sheets': request.GET.get('has_sheets', '') == '1',
-            'setlist': request.GET.get('setlist', '') == '1',
-            'sort': request.GET.get('sort', 'number'),
+            'q': q,
+            'genre': genre,
+            'category': category,
+            'status': status,
+            'has_sheets': has_sheets,
+            'setlist': setlist,
+            'sort': sort,
         },
         'categories': Song.Category.choices,
+        'genres': Song.Genre.choices,
         'statuses': Song.Status.choices,
     }
     return render(request, 'playlist/song_list.html', context)
@@ -272,11 +321,13 @@ def bulk_update_songs(request):
         raw_ids = payload.get('song_ids', [])
         status_val = payload.get('status') or ''
         category_val = payload.get('category') or ''
+        genre_val = payload.get('genre') or ''
         setlist_val = payload.get('setlist') or ''
     else:
         raw_ids = request.POST.getlist('song_ids')
         status_val = request.POST.get('status', '')
         category_val = request.POST.get('category', '')
+        genre_val = request.POST.get('genre', '')
         setlist_val = request.POST.get('setlist', '')
 
     song_ids = []
@@ -316,6 +367,21 @@ def bulk_update_songs(request):
         ]
         changed_labels.append('카테고리')
 
+    valid_genres = dict(Song.Genre.choices)
+    if genre_val:
+        if genre_val == 'UNSET':
+            update_fields['genre'] = ''
+            applied['genre'] = ''
+            applied['genre_display'] = '미분류'
+            changed_labels.append('장르')
+        elif genre_val in valid_genres:
+            update_fields['genre'] = genre_val
+            applied['genre'] = genre_val
+            applied['genre_display'] = valid_genres[genre_val]
+            changed_labels.append('장르')
+        else:
+            return JsonResponse({'ok': False, 'error': '유효하지 않은 장르입니다.'}, status=400)
+
     if setlist_val in ('add', 'remove', 'true', 'false', True, False):
         is_setlist = setlist_val in ('add', 'true', True)
         update_fields['is_setlist'] = is_setlist
@@ -337,6 +403,12 @@ def bulk_update_songs(request):
         toast_msg = f'{updated_count}곡의 상태가 "{applied["status_display"]}"(으)로 변경되었습니다.'
     elif len(changed_labels) == 1 and changed_labels[0] == '카테고리':
         toast_msg = f'{updated_count}곡의 카테고리가 "{applied["category_display"]}"(으)로 변경되었습니다.'
+    elif len(changed_labels) == 1 and changed_labels[0] == '장르':
+        toast_msg = (
+            f'{updated_count}곡의 장르가 "{applied["genre_display"]}"(으)로 변경되었습니다.'
+            if applied['genre']
+            else f'{updated_count}곡의 장르가 미분류로 변경되었습니다.'
+        )
     elif len(changed_labels) == 1 and changed_labels[0] == '셋리스트':
         toast_msg = (
             f'{updated_count}곡이 셋리스트에 추가되었습니다.'

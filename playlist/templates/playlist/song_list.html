@@ -110,6 +110,16 @@
         </div>
     </div>
 
+    <div class="genre-filter-row" role="tablist" aria-label="장르별 필터">
+        <span class="genre-filter-label">장르</span>
+        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'ALL' %}active{% endif %}" data-filter-genre="ALL">전체</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-KPOP {% if initial_filters.genre == 'KPOP' %}active{% endif %}" data-filter-genre="KPOP">K-POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-JPOP {% if initial_filters.genre == 'JPOP' %}active{% endif %}" data-filter-genre="JPOP">J-POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-POP {% if initial_filters.genre == 'POP' %}active{% endif %}" data-filter-genre="POP">POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-OTHER {% if initial_filters.genre == 'OTHER' %}active{% endif %}" data-filter-genre="OTHER">기타</button>
+        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'UNSET' %}active{% endif %}" data-filter-genre="UNSET">미분류</button>
+    </div>
+
     <div class="filter-row">
         <div class="chip-groups">
             <!-- Category chips -->
@@ -161,7 +171,7 @@
                 <button type="button" id="bulk-clear-top-btn" class="btn btn-ghost btn-sm">선택 해제</button>
             </div>
         </div>
-        <span class="bulk-select-hint" id="select-bar-status">여러 곡을 체크해 상태·카테고리·셋리스트를 일괄 변경할 수 있습니다.</span>
+        <span class="bulk-select-hint" id="select-bar-status">여러 곡을 체크해 상태·카테고리·장르·셋리스트를 일괄 변경할 수 있습니다.</span>
     </div>
     {% endif %}
 </section>
@@ -171,11 +181,13 @@
     id="songs-container"
     class="songs-container view-list {% if user.is_authenticated %}is-admin-mode{% endif %}"
     data-init-q="{{ initial_filters.q }}"
+    data-init-genre="{{ initial_filters.genre }}"
     data-init-category="{{ initial_filters.category }}"
     data-init-status="{{ initial_filters.status }}"
     data-init-has-sheets="{% if initial_filters.has_sheets %}1{% else %}0{% endif %}"
     data-init-setlist="{% if initial_filters.setlist %}1{% else %}0{% endif %}"
     data-init-sort="{{ initial_filters.sort }}"
+    data-server-filtered="{% if server_filtered %}1{% else %}0{% endif %}"
 >
     {% for song in songs %}
     <article
@@ -186,6 +198,7 @@
         data-artist="{{ song.artist }}"
         data-category="{{ song.category }}"
         data-category-parts="{{ song.category_parts_csv }}"
+        data-genre="{{ song.genre }}"
         data-status="{{ song.status }}"
         data-sheets="{{ song.sheet_count }}"
         data-setlist="{% if song.is_setlist %}1{% else %}0{% endif %}"
@@ -244,6 +257,7 @@
                 <span class="badge badge-cat-{{ code }}">{{ label }}</span>
                 {% endfor %}
             </span>
+            <span class="badge {% if song.genre %}badge-genre-{{ song.genre }}{% else %}badge-genre-empty{% endif %}" data-badge-genre>{% if song.genre %}{{ song.get_genre_display }}{% endif %}</span>
             <span class="badge badge-status-{{ song.status }}" data-badge-status>{{ song.get_status_display }}</span>
             {% if song.sheet_count > 0 %}
             <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">
@@ -316,6 +330,14 @@
                 {% for value, label in categories %}
                 <option value="{{ value }}">{{ label }}</option>
                 {% endfor %}
+            </select>
+
+            <select id="bulk-genre-select" class="bulk-select" aria-label="장르 일괄 변경">
+                <option value="">장르 일괄 변경...</option>
+                {% for value, label in genres %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+                <option value="UNSET">미분류로 해제</option>
             </select>
 
             <select id="bulk-setlist-select" class="bulk-select" aria-label="셋리스트 일괄 설정">

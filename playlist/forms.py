@@ -25,6 +25,7 @@ class SongForm(forms.ModelForm):
             'title',
             'artist',
             'category',
+            'genre',
             'status',
             'song_key',
             'bpm',
@@ -55,6 +56,7 @@ class SongForm(forms.ModelForm):
                 }
             ),
             'category': forms.Select(attrs={'class': 'form-select'}),
+            'genre': forms.Select(attrs={'class': 'form-select'}),
             'status': forms.Select(attrs={'class': 'form-select'}),
             'song_key': forms.TextInput(
                 attrs={
@@ -89,6 +91,7 @@ class SongForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['category'].required = False
+        self.fields['genre'].choices = [('', '미분류 (선택 안 함)'), *Song.Genre.choices]
         if self.instance and self.instance.pk:
             self.fields['category_parts'].initial = self.instance.category_parts
         else:

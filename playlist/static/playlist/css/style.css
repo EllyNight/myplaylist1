@@ -755,6 +755,80 @@ button, input, select, textarea {
     color: #DDD6FE;
 }
 
+/* Genre Badges */
+.badge-genre-KPOP {
+    background: rgba(244, 114, 182, 0.15);
+    border-color: rgba(244, 114, 182, 0.38);
+    color: #F9A8D4;
+}
+
+.badge-genre-JPOP {
+    background: rgba(45, 212, 191, 0.14);
+    border-color: rgba(45, 212, 191, 0.36);
+    color: #5EEAD4;
+}
+
+.badge-genre-POP {
+    background: rgba(251, 146, 60, 0.15);
+    border-color: rgba(251, 146, 60, 0.38);
+    color: #FDBA74;
+}
+
+.badge-genre-OTHER {
+    background: rgba(148, 163, 184, 0.14);
+    border-color: rgba(148, 163, 184, 0.32);
+    color: #CBD5E1;
+}
+
+.badge-genre-empty {
+    display: none;
+}
+
+/* Genre Filter Row */
+.genre-filter-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.genre-filter-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.04em;
+    margin-right: 4px;
+}
+
+.filter-chip.chip-genre-KPOP.active {
+    background: rgba(244, 114, 182, 0.24);
+    border-color: #F472B6;
+    color: #FCE7F3;
+    box-shadow: 0 0 14px rgba(244, 114, 182, 0.2);
+}
+
+.filter-chip.chip-genre-JPOP.active {
+    background: rgba(45, 212, 191, 0.22);
+    border-color: #2DD4BF;
+    color: #CCFBF1;
+    box-shadow: 0 0 14px rgba(45, 212, 191, 0.2);
+}
+
+.filter-chip.chip-genre-POP.active {
+    background: rgba(251, 146, 60, 0.24);
+    border-color: #FB923C;
+    color: #FFEDD5;
+    box-shadow: 0 0 14px rgba(251, 146, 60, 0.2);
+}
+
+.filter-chip.chip-genre-OTHER.active {
+    background: rgba(148, 163, 184, 0.24);
+    border-color: #94A3B8;
+    color: #F1F5F9;
+}
+
 .song-cat-badges {
     display: inline-flex;
     align-items: center;
@@ -1220,7 +1294,7 @@ button, input, select, textarea {
 
 .detail-meta-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 12px;
     margin-bottom: 18px;
 }

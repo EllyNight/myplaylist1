@@ -756,3 +756,80 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(kwargs['model'], 'gemini-helium')
         self.assertEqual(kwargs['config'].thinking_config.thinking_level.value, 'LOW')
         self.assertEqual(kwargs['contents'][0].inline_data.mime_type, 'application/pdf')
+
+    def test_genre_filtering_form_detail_and_bulk_update(self):
+        self.client.force_login(self.admin_user)
+
+        # Create song with KPOP genre via form
+        create_resp = self.client.post(
+            reverse('playlist:song_create'),
+            {
+                'number': 601,
+                'title': '밤양갱',
+                'artist': '비비',
+                'category_parts': ['PIANO', 'VOCAL'],
+                'genre': Song.Genre.KPOP,
+                'status': Song.Status.READY,
+            },
+        )
+        self.assertEqual(create_resp.status_code, 302)
+        s_kpop = Song.objects.get(title='밤양갱')
+        self.assertEqual(s_kpop.genre, Song.Genre.KPOP)
+
+        # Create JPOP, POP, and unset songs
+        s_jpop = Song.objects.create(number=602, title='Lemon', artist='Yonezu Kenshi', genre=Song.Genre.JPOP, status=Song.Status.READY)
+        s_pop = Song.objects.create(number=603, title='Everglow', artist='Coldplay', genre=Song.Genre.POP, status=Song.Status.PRACTICING)
+        s_unset = Song.objects.create(number=604, title='미분류 곡', artist='알수없음', genre='', status=Song.Status.PLANNED)
+
+        # Detail page displays genre badge & tile (and '미분류' when unset)
+        detail_kpop = self.client.get(reverse('playlist:song_detail', args=[s_kpop.pk]))
+        self.assertContains(detail_kpop, 'badge-genre-KPOP')
+        self.assertContains(detail_kpop, 'K-POP')
+        detail_unset = self.client.get(reverse('playlist:song_detail', args=[s_unset.pk]))
+        self.assertContains(detail_unset, '미분류')
+
+        # GET genre filtering works accurately
+        r_kpop = self.client.get(reverse('playlist:song_list'), {'genre': 'KPOP'})
+        self.assertEqual(list(r_kpop.context['songs']), [s_kpop])
+
+        r_jpop = self.client.get(reverse('playlist:song_list'), {'genre': 'JPOP'})
+        self.assertEqual(list(r_jpop.context['songs']), [s_jpop])
+
+        r_unset = self.client.get(reverse('playlist:song_list'), {'genre': 'UNSET'})
+        self.assertEqual(list(r_unset.context['songs']), [s_unset])
+
+        # Combined filter: genre + q + status
+        r_combo = self.client.get(reverse('playlist:song_list'), {'genre': 'JPOP', 'q': 'Lem', 'status': 'READY'})
+        self.assertEqual(list(r_combo.context['songs']), [s_jpop])
+
+        # Bulk update genre to POP and then unset
+        bulk_resp = self.client.post(
+            reverse('playlist:bulk_update_songs'),
+            data=json.dumps({
+                'song_ids': [s_kpop.pk, s_unset.pk],
+                'genre': Song.Genre.POP,
+            }),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(bulk_resp.status_code, 200)
+        bdata = bulk_resp.json()
+        self.assertEqual(bdata['applied']['genre'], 'POP')
+        self.assertEqual(bdata['applied']['genre_display'], 'POP')
+        self.assertIn('POP', bdata['message'])
+        s_kpop.refresh_from_db()
+        s_unset.refresh_from_db()
+        self.assertEqual(s_kpop.genre, Song.Genre.POP)
+        self.assertEqual(s_unset.genre, Song.Genre.POP)
+
+        bulk_clear = self.client.post(
+            reverse('playlist:bulk_update_songs'),
+            data=json.dumps({'song_ids': [s_unset.pk], 'genre': 'UNSET'}),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(bulk_clear.status_code, 200)
+        self.assertEqual(bulk_clear.json()['applied']['genre'], '')
+        self.assertIn('미분류', bulk_clear.json()['message'])
+        s_unset.refresh_from_db()
+        self.assertEqual(s_unset.genre, '')

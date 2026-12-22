@@ -68,6 +68,12 @@ class Song(models.Model):
         PRACTICING = 'PRACTICING', '연습 중'
         PLANNED = 'PLANNED', '연습 예정'
 
+    class Genre(models.TextChoices):
+        KPOP = 'KPOP', 'K-POP'
+        JPOP = 'JPOP', 'J-POP'
+        POP = 'POP', 'POP'
+        OTHER = 'OTHER', '기타'
+
     number = models.PositiveIntegerField(
         null=True,
         blank=True,
@@ -87,6 +93,13 @@ class Song(models.Model):
         choices=Status.choices,
         default=Status.PRACTICING,
         verbose_name='연습 상태',
+    )
+    genre = models.CharField(
+        max_length=10,
+        choices=Genre.choices,
+        blank=True,
+        default='',
+        verbose_name='장르',
     )
     song_key = models.CharField(
         max_length=50,
