@@ -201,7 +201,7 @@ python manage.py migrate
 python manage.py collectstatic --noinput
 ```
 
-> `pymupdf`(`fitz`)는 `poppler` 같은 외부 시스템 패키지 설치 없이 바로 동작합니다.
+> 초경량 순수 파이썬 라이브러리인 **`pypdf`**로 PDF 1페이지만 메모리에서 추출해 Gemini에 직접 전달하므로, PythonAnywhere 무료(512MB) 디스크 용량에서도 가볍게 설치·동작하며 `poppler` 같은 외부 프로그램이 필요 없습니다.
 
 ### 2. Gemini API 키 등록 (택 1)
 - **방법 A: 프로젝트 루트에 `.env` 파일 생성 (권장 — `settings.py`가 `load_dotenv`로 자동 로드)**

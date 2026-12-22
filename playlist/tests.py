@@ -1,3 +1,4 @@
+import io
 import json
 import tempfile
 
@@ -14,9 +15,9 @@ from django.urls import reverse
 from playlist.models import MAX_SHEET_FILE_SIZE, SheetMusic, Song, validate_sheet_file
 from playlist.services.sheet_scanner import (
     SheetScanError,
+    extract_first_sheet_bytes,
     get_gemini_model,
-    render_first_sheet_to_png_bytes,
-    scan_sheet_image_with_gemini,
+    scan_sheet_with_gemini,
 )
 from playlist.templatetags.playlist_extras import linkify_memo
 
@@ -582,19 +583,21 @@ class PlaylistAppTests(TestCase):
         self.assertContains(resp, '새 탭 전체화면')
         self.assertContains(resp, '다운로드')
 
-    def _make_sample_pdf_bytes(self):
-        import fitz
+    def _make_sample_pdf_bytes(self, num_pages=2):
+        from pypdf import PdfWriter
 
-        doc = fitz.open()
-        page = doc.new_page()
-        page.insert_text((72, 72), 'Test Score  ♩ = 83  Key: G')
-        pdf_bytes = doc.tobytes()
-        doc.close()
-        return pdf_bytes
+        writer = PdfWriter()
+        for _ in range(num_pages):
+            writer.add_blank_page(width=595, height=842)
+        buf = io.BytesIO()
+        writer.write(buf)
+        return buf.getvalue()
 
-    def test_ai_scan_permissions_and_pdf_rendering(self):
+    def test_ai_scan_permissions_and_pdf_extraction(self):
+        from pypdf import PdfReader
+
         song = Song.objects.create(number=500, title='AI 스캔 권한 곡', artist='테스터')
-        pdf_file = SimpleUploadedFile('sample.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf')
+        pdf_file = SimpleUploadedFile('sample.pdf', self._make_sample_pdf_bytes(num_pages=2), content_type='application/pdf')
         SheetMusic.objects.create(song=song, label='기본 악보', file=pdf_file, order=1)
 
         # Unauthenticated requests blocked with 403 JSON
@@ -606,10 +609,25 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(resp_bulk.status_code, 403)
         self.assertEqual(resp_bulk.json()['error'], '로그인이 필요합니다.')
 
-        # PyMuPDF renders page 1 to PNG bytes without external poppler
-        img_bytes, mime_type = render_first_sheet_to_png_bytes(song)
-        self.assertEqual(mime_type, 'image/png')
-        self.assertTrue(img_bytes.startswith(b'\x89PNG\r\n\x1a\n'))
+        # pypdf extracts ONLY page 1 as a valid single-page PDF byte stream
+        extracted_bytes, mime_type = extract_first_sheet_bytes(song)
+        self.assertEqual(mime_type, 'application/pdf')
+        self.assertTrue(extracted_bytes.startswith(b'%PDF-'))
+        extracted_reader = PdfReader(io.BytesIO(extracted_bytes))
+        self.assertEqual(len(extracted_reader.pages), 1)
+
+        # Image sheet returns original bytes with matching MIME type
+        img_song = Song.objects.create(number=509, title='이미지 악보 곡', artist='테스터')
+        png_bytes = b'\x89PNG\r\n\x1a\nfake'
+        SheetMusic.objects.create(
+            song=img_song,
+            label='이미지 악보',
+            file=SimpleUploadedFile('chart.png', png_bytes, content_type='image/png'),
+            order=1,
+        )
+        got_img, img_mime = extract_first_sheet_bytes(img_song)
+        self.assertEqual(img_mime, 'image/png')
+        self.assertEqual(got_img, png_bytes)
 
     @patch('playlist.views.scan_song_sheet')
     def test_single_ai_scan_once_limit_and_ui_state(self, mock_scan):
@@ -731,9 +749,10 @@ class PlaylistAppTests(TestCase):
         mock_generate.return_value = mock_response
 
         self.assertEqual(get_gemini_model(), 'gemini-helium')
-        result = scan_sheet_image_with_gemini(b'\x89PNG\r\n\x1a\n', api_key='fake-key')
+        result = scan_sheet_with_gemini(b'%PDF-1.4 fake', mime_type='application/pdf', api_key='fake-key')
         self.assertEqual(result, {'bpm': 108, 'key': 'Bb'})
 
         _, kwargs = mock_generate.call_args
         self.assertEqual(kwargs['model'], 'gemini-helium')
         self.assertEqual(kwargs['config'].thinking_config.thinking_level.value, 'LOW')
+        self.assertEqual(kwargs['contents'][0].inline_data.mime_type, 'application/pdf')

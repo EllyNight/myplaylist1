@@ -12,7 +12,7 @@
 
 | 영역 | 기술 |
 | --- | --- |
-| Backend | Python 3.11, Django 5.2.20, `python-dotenv`, `google-genai`, `pymupdf` (`fitz`) |
+| Backend | Python 3.11, Django 5.2.20, `python-dotenv`, `google-genai`, `pypdf` |
 | Database | SQLite3 (`db.sqlite3`) |
 | Frontend | Django Template Engine, 순수 CSS (다크 스튜디오 글래스모피즘), Vanilla JS (빌드 도구 없음) |
 | Media | Pillow (`>=10.4.0`), Django `FileField` (`PDF`, `PNG`, `JPG`, `JPEG`, `WEBP`) |
@@ -58,7 +58,7 @@ flowchart TD
 ```text
 work5/
 ├── manage.py                         # Django CLI 엔트리포인트
-├── requirements.txt                  # 핵심 패키지 (Django, Pillow, python-dotenv, google-genai, pymupdf)
+├── requirements.txt                  # 핵심 패키지 (Django, Pillow, python-dotenv, google-genai, pypdf)
 ├── .env                              # 로컬 비밀 환경 변수 (gemini-api-key 등, Git 제외)
 ├── .env.example                      # 운영 환경 변수 템플릿 (SECRET_KEY, DEBUG, ALLOWED_HOSTS, ADMIN_URL, gemini-api-key)
 ├── .gitignore                        # db.sqlite3, /staticfiles/, /media/, .env 등 제외 (!.env.example 추적)
@@ -82,7 +82,7 @@ work5/
 │   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리/메모링크·PDF뷰어/AI스캔 테스트 (16개)
 │   ├── services/
 │   │   ├── __init__.py
-│   │   └── sheet_scanner.py          # PyMuPDF 1페이지 PNG 변환 + Gemini 비전 BPM·Key 추출 서비스
+│   │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
 │   ├── templatetags/
 │   │   ├── __init__.py
 │   │   └── playlist_extras.py        # linkify_memo XSS 안전 URL 자동 하이퍼링크 필터
@@ -296,7 +296,7 @@ python manage.py test playlist -v 2
 9. 다중 카테고리(`Piano`/`Band`/`Vocal`) 중복 선택, 배지 렌더링, 빈 선택 검증 및 일괄 변경 JSON 응답
 10. `linkify_memo` 필터 URL 자동 하이퍼링크(`http://`, `https://`, `www.`, 끝 문장부호 분리, `<br>`) 및 XSS 이스케이프 검증
 11. 곡 상세 페이지 메모 하이퍼링크, PDF.js CDN·보기 모드 토글(`single`/`spread`/`vertical`) 및 연주 모드 연동 마크업 검증
-12. AI 악보 스캔 비로그인 `403 JSON` 차단 및 `PyMuPDF` 1페이지 PNG 바이트 변환 검증
+12. AI 악보 스캔 비로그인 `403 JSON` 차단 및 `pypdf` 1페이지 PDF 추출·이미지 MIME 반환 검증
 13. 단건 AI 스캔 성공, 버튼 `disabled` / `✅ AI 스캔 완료` 전환, 재요청 `400` 차단 검증
 14. AI 스캔 API 오류 시 `is_ai_scanned=False` 유지 검증
 15. 일괄 AI 스캔 이미 스캔된 곡 건너뜀, 비어 있는 `bpm`/`song_key`만 채움 및 요약 메시지 검증

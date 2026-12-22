@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import re
@@ -82,8 +83,8 @@ def pick_primary_sheet(song):
     return None
 
 
-def render_first_sheet_to_png_bytes(song):
-    """곡의 첫 번째 PDF(또는 이미지) 악보 1페이지를 고해상도 PNG 메모리 바이트로 변환합니다."""
+def extract_first_sheet_bytes(song):
+    """곡의 첫 번째 PDF(1페이지 추출) 또는 이미지 악보 바이트와 MIME 타입을 반환합니다."""
     sheet = pick_primary_sheet(song)
     if not sheet or not sheet.file:
         raise SheetScanError('스캔할 PDF 또는 이미지 악보 파일이 등록되어 있지 않습니다.', status_code=400)
@@ -96,37 +97,35 @@ def render_first_sheet_to_png_bytes(song):
     if not file_path or not os.path.exists(file_path):
         raise SheetScanError('등록된 악보 파일을 서버에서 찾을 수 없습니다.', status_code=404)
 
-    try:
-        import fitz  # PyMuPDF
-    except ImportError as exc:
-        raise SheetScanConfigError(
-            'pymupdf 패키지가 설치되지 않았습니다. `pip install pymupdf`를 실행해 주세요.'
-        ) from exc
-
     if sheet.is_pdf():
         try:
-            with fitz.open(file_path) as doc:
-                if doc.page_count < 1:
-                    raise SheetScanError('PDF 파일에 읽을 수 있는 페이지가 없습니다.', status_code=400)
-                page = doc.load_page(0)
-                pix = page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
-                return pix.tobytes('png'), 'image/png'
+            from pypdf import PdfReader, PdfWriter
+        except ImportError as exc:
+            raise SheetScanConfigError(
+                'pypdf 패키지가 설치되지 않았습니다. `pip install pypdf`를 실행해 주세요.'
+            ) from exc
+
+        try:
+            reader = PdfReader(file_path)
+            if len(reader.pages) < 1:
+                raise SheetScanError('PDF 파일에 읽을 수 있는 페이지가 없습니다.', status_code=400)
+            writer = PdfWriter()
+            writer.add_page(reader.pages[0])
+            buffer = io.BytesIO()
+            writer.write(buffer)
+            return buffer.getvalue(), 'application/pdf'
         except SheetScanError:
             raise
         except Exception as exc:
-            raise SheetScanError(f'PDF 1페이지 이미지 변환에 실패했습니다: {exc}', status_code=500) from exc
+            raise SheetScanError(f'PDF 1페이지 추출에 실패했습니다: {exc}', status_code=500) from exc
 
-    # 이미지 악보인 경우 PyMuPDF로 PNG 바이트 표준화 (실패 시 원본 바이트 사용)
+    # 이미지 악보인 경우 원본 바이트와 해당 MIME 타입 그대로 전달
+    mime_type = _EXT_TO_MIME.get(sheet.extension, 'image/png')
     try:
-        with fitz.open(file_path) as doc:
-            page = doc.load_page(0)
-            pix = page.get_pixmap(alpha=False)
-            return pix.tobytes('png'), 'image/png'
-    except Exception:
-        ext = sheet.extension
-        mime_type = _EXT_TO_MIME.get(ext, 'image/png')
         with open(file_path, 'rb') as fp:
             return fp.read(), mime_type
+    except Exception as exc:
+        raise SheetScanError(f'이미지 악보 파일을 읽지 못했습니다: {exc}', status_code=500) from exc
 
 
 def _parse_scan_json(raw_text):
@@ -170,8 +169,8 @@ def _parse_scan_json(raw_text):
     return {'bpm': bpm, 'key': song_key}
 
 
-def scan_sheet_image_with_gemini(image_bytes, mime_type='image/png', api_key=None, model=None):
-    """Gemini 비전 모델을 호출해 악보 1페이지 이미지에서 BPM과 Key를 추출합니다."""
+def scan_sheet_with_gemini(file_bytes, mime_type='application/pdf', api_key=None, model=None):
+    """Gemini Helium 모델에 1페이지 PDF 또는 이미지 바이트를 직접 전달해 BPM과 Key를 추출합니다."""
     resolved_key = api_key or get_gemini_api_key()
     resolved_model = model or get_gemini_model()
 
@@ -188,7 +187,7 @@ def scan_sheet_image_with_gemini(image_bytes, mime_type='image/png', api_key=Non
         response = client.models.generate_content(
             model=resolved_model,
             contents=[
-                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
                 _SCAN_PROMPT,
             ],
             config=types.GenerateContentConfig(
@@ -204,13 +203,17 @@ def scan_sheet_image_with_gemini(image_bytes, mime_type='image/png', api_key=Non
         raise SheetScanError(f'Gemini API 호출 중 오류가 발생했습니다: {exc}', status_code=502) from exc
 
 
+# 하위 호환 alias
+scan_sheet_image_with_gemini = scan_sheet_with_gemini
+
+
 def scan_song_sheet(song):
-    """곡의 대표 악보 1페이지를 이미지로 변환하고 Gemini로 BPM · Key를 추출합니다."""
+    """곡의 대표 악보 1페이지(PDF/이미지)를 추출해 Gemini Helium으로 BPM · Key를 분석합니다."""
     api_key = get_gemini_api_key()
     model = get_gemini_model()
-    image_bytes, mime_type = render_first_sheet_to_png_bytes(song)
-    return scan_sheet_image_with_gemini(
-        image_bytes,
+    file_bytes, mime_type = extract_first_sheet_bytes(song)
+    return scan_sheet_with_gemini(
+        file_bytes,
         mime_type=mime_type,
         api_key=api_key,
         model=model,
