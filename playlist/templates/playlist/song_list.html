@@ -189,6 +189,7 @@
         data-status="{{ song.status }}"
         data-sheets="{{ song.sheet_count }}"
         data-setlist="{% if song.is_setlist %}1{% else %}0{% endif %}"
+        data-ai-scanned="{% if song.is_ai_scanned %}1{% else %}0{% endif %}"
         data-updated="{{ song.updated_at|date:'U' }}"
     >
         {% if user.is_authenticated %}
@@ -255,7 +256,7 @@
             {% endif %}
         </div>
 
-        <div class="song-extra-meta">
+        <div class="song-extra-meta" data-song-extra-meta>
             {% if song.song_key %}
             <span class="badge badge-meta">{{ song.song_key }}</span>
             {% endif %}
@@ -324,6 +325,15 @@
             </select>
 
             <button type="button" id="bulk-apply-btn" class="btn btn-primary btn-sm">적용</button>
+            <button
+                type="button"
+                id="bulk-ai-scan-btn"
+                class="btn btn-ai-scan btn-sm"
+                data-bulk-scan-url="{% url 'playlist:bulk_scan_songs' %}"
+                title="선택한 곡 중 미스캔 악보의 비어 있는 BPM·키를 자동 추출합니다"
+            >
+                ✨ 선택 곡 AI 스캔
+            </button>
             <button type="button" id="bulk-select-all-floating-btn" class="btn btn-secondary btn-sm">전체 선택</button>
             <button type="button" id="bulk-clear-btn" class="btn btn-secondary btn-sm">선택 해제</button>
         </div>

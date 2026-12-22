@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from .forms import SongForm, validate_uploaded_sheet
 from .models import ALLOWED_SHEET_EXTENSIONS, SheetMusic, Song
+from .services.sheet_scanner import SheetScanError, get_gemini_api_key, scan_song_sheet
 
 
 def _is_ajax(request):
@@ -566,3 +567,204 @@ def sheet_bulk_delete(request, pk):
 
     messages.success(request, f'선택한 악보 {len(deleted_ids)}개가 삭제되었습니다.')
     return redirect(request.POST.get('next') or song.get_absolute_url())
+
+
+# ---------------------------------------------------------------------------
+# Admin-Only Gemini AI Sheet Scanner Endpoints (1 scan per song limit)
+# ---------------------------------------------------------------------------
+
+@api_login_required
+@require_POST
+def scan_song_sheet_view(request, pk):
+    song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
+
+    if song.is_ai_scanned:
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': '이미 AI 스캔이 완료된 곡입니다.',
+                'is_ai_scanned': True,
+            },
+            status=400,
+        )
+
+    try:
+        result = scan_song_sheet(song)
+    except SheetScanError as exc:
+        return JsonResponse(
+            {'ok': False, 'error': exc.message, 'is_ai_scanned': False},
+            status=exc.status_code,
+        )
+
+    extracted_bpm = result.get('bpm')
+    extracted_key = result.get('key')
+    updated = False
+    update_fields = ['is_ai_scanned', 'updated_at']
+
+    if extracted_bpm is not None:
+        song.bpm = extracted_bpm
+        update_fields.append('bpm')
+        updated = True
+    if extracted_key:
+        song.song_key = extracted_key
+        update_fields.append('song_key')
+        updated = True
+
+    song.is_ai_scanned = True
+    song.save(update_fields=update_fields)
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'bpm': song.bpm,
+            'key': song.song_key or None,
+            'extracted_bpm': extracted_bpm,
+            'extracted_key': extracted_key,
+            'updated': updated,
+            'is_ai_scanned': True,
+        }
+    )
+
+
+@api_login_required
+@require_POST
+def bulk_scan_songs(request):
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 요청 형식입니다.'}, status=400)
+        raw_ids = payload.get('song_ids', [])
+    else:
+        raw_ids = request.POST.getlist('song_ids')
+
+    song_ids = []
+    for raw_id in raw_ids:
+        try:
+            song_ids.append(int(raw_id))
+        except (TypeError, ValueError):
+            continue
+
+    if not song_ids:
+        return JsonResponse({'ok': False, 'error': '스캔할 곡을 선택해 주세요.'}, status=400)
+
+    songs = list(
+        Song.objects.filter(id__in=song_ids)
+        .prefetch_related('sheets')
+        .order_by(F('number').asc(nulls_last=True), 'id')
+    )
+
+    skipped_scanned = 0
+    skipped_no_sheet = 0
+    targets = []
+
+    for song in songs:
+        if song.is_ai_scanned:
+            skipped_scanned += 1
+            continue
+        if not any(s.is_pdf() or s.is_image() for s in song.sheets.all()):
+            skipped_no_sheet += 1
+            continue
+        targets.append(song)
+
+    if not targets:
+        notes = []
+        if skipped_scanned:
+            notes.append(f'{skipped_scanned}곡은 이미 스캔되어 건너뜀')
+        if skipped_no_sheet:
+            notes.append(f'{skipped_no_sheet}곡은 악보 없음')
+        msg = f'0곡 스캔 완료 ({", ".join(notes)})' if notes else '스캔 가능한 곡이 없습니다.'
+        return JsonResponse(
+            {
+                'ok': True,
+                'scanned_count': 0,
+                'skipped_scanned_count': skipped_scanned,
+                'skipped_no_sheet_count': skipped_no_sheet,
+                'failed_count': 0,
+                'updated_songs': [],
+                'message': msg,
+            }
+        )
+
+    # API 키 사전 검증 (미설정 시 불필요한 루프 없이 즉시 반환)
+    try:
+        get_gemini_api_key()
+    except SheetScanError as exc:
+        return JsonResponse({'ok': False, 'error': exc.message}, status=exc.status_code)
+
+    scanned_count = 0
+    failed_count = 0
+    last_error = ''
+    updated_songs = []
+
+    for song in targets:
+        try:
+            result = scan_song_sheet(song)
+        except SheetScanError as exc:
+            failed_count += 1
+            last_error = exc.message
+            continue
+
+        extracted_bpm = result.get('bpm')
+        extracted_key = result.get('key')
+        update_fields = ['is_ai_scanned', 'updated_at']
+        changed = False
+
+        # 일괄 스캔은 비어 있는 필드(bpm, song_key)만 채워 기존 입력값을 보호
+        if not song.bpm and extracted_bpm is not None:
+            song.bpm = extracted_bpm
+            update_fields.append('bpm')
+            changed = True
+        if not song.song_key and extracted_key:
+            song.song_key = extracted_key
+            update_fields.append('song_key')
+            changed = True
+
+        song.is_ai_scanned = True
+        song.save(update_fields=update_fields)
+        scanned_count += 1
+        updated_songs.append(
+            {
+                'id': song.pk,
+                'bpm': song.bpm,
+                'key': song.song_key or None,
+                'updated': changed,
+                'is_ai_scanned': True,
+            }
+        )
+
+    notes = []
+    if skipped_scanned:
+        notes.append(f'{skipped_scanned}곡은 이미 스캔되어 건너뜀')
+    if skipped_no_sheet:
+        notes.append(f'{skipped_no_sheet}곡은 악보 없음')
+    if failed_count:
+        notes.append(f'{failed_count}곡 실패')
+    suffix = f' ({", ".join(notes)})' if notes else ''
+    message = f'{scanned_count}곡 스캔 완료{suffix}'
+
+    if scanned_count == 0 and failed_count > 0:
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': f'{message}: {last_error}',
+                'scanned_count': 0,
+                'skipped_scanned_count': skipped_scanned,
+                'skipped_no_sheet_count': skipped_no_sheet,
+                'failed_count': failed_count,
+                'updated_songs': [],
+            },
+            status=502,
+        )
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'scanned_count': scanned_count,
+            'skipped_scanned_count': skipped_scanned,
+            'skipped_no_sheet_count': skipped_no_sheet,
+            'failed_count': failed_count,
+            'updated_songs': updated_songs,
+            'message': message,
+        }
+    )

@@ -79,6 +79,23 @@
             </button>
             {% endif %}
 
+            {% if user.is_authenticated and sheets %}
+                {% if song.is_ai_scanned %}
+                <button type="button" id="ai-scan-sheet-btn" class="btn btn-emerald" disabled title="이미 AI 스캔이 완료된 곡입니다">
+                    ✅ AI 스캔 완료
+                </button>
+                {% else %}
+                <button
+                    type="button"
+                    id="ai-scan-sheet-btn"
+                    class="btn btn-ai-scan"
+                    data-scan-url="{% url 'playlist:scan_song_sheet' song.pk %}"
+                >
+                    ✨ AI 악보 스캔
+                </button>
+                {% endif %}
+            {% endif %}
+
             {% if user.is_authenticated %}
             <a href="{% url 'playlist:song_edit' song.pk %}" class="btn btn-secondary">수정</a>
             <button type="button" id="open-delete-song-modal" class="btn btn-danger">삭제</button>
@@ -89,12 +106,12 @@
     <div class="detail-meta-grid">
         <div class="meta-tile">
             <div class="meta-tile-label">연주 키 (Key)</div>
-            <div class="meta-tile-value">{{ song.song_key|default:"미지정" }}</div>
+            <div class="meta-tile-value" id="detail-song-key">{{ song.song_key|default:"미지정" }}</div>
         </div>
 
         <div class="meta-tile">
             <div class="meta-tile-label">템포 (BPM)</div>
-            <div class="meta-tile-value">{% if song.bpm %}{{ song.bpm }} BPM{% else %}미지정{% endif %}</div>
+            <div class="meta-tile-value" id="detail-song-bpm">{% if song.bpm %}{{ song.bpm }} BPM{% else %}미지정{% endif %}</div>
         </div>
 
         <div class="meta-tile">

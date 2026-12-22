@@ -22,13 +22,14 @@ class SongAdmin(admin.ModelAdmin):
         'song_key',
         'bpm',
         'is_setlist',
+        'is_ai_scanned',
         'sheet_count',
         'updated_at',
     )
     list_display_links = ('title',)
-    list_filter = ('category', 'status', 'is_setlist')
+    list_filter = ('category', 'status', 'is_setlist', 'is_ai_scanned')
     search_fields = ('title', 'artist', 'song_key', 'memo')
-    list_editable = ('category', 'status', 'is_setlist')
+    list_editable = ('category', 'status', 'is_setlist', 'is_ai_scanned')
     ordering = ('number', 'title')
     inlines = [SheetMusicInline]
 

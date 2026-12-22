@@ -12,7 +12,7 @@
 
 | 영역 | 기술 |
 | --- | --- |
-| Backend | Python 3.11, Django 5.2.20 |
+| Backend | Python 3.11, Django 5.2.20, `python-dotenv`, `google-genai`, `pymupdf` (`fitz`) |
 | Database | SQLite3 (`db.sqlite3`) |
 | Frontend | Django Template Engine, 순수 CSS (다크 스튜디오 글래스모피즘), Vanilla JS (빌드 도구 없음) |
 | Media | Pillow (`>=10.4.0`), Django `FileField` (`PDF`, `PNG`, `JPG`, `JPEG`, `WEBP`) |
@@ -58,8 +58,9 @@ flowchart TD
 ```text
 work5/
 ├── manage.py                         # Django CLI 엔트리포인트
-├── requirements.txt                  # 핵심 패키지 (Django==5.2.20, Pillow>=10.4.0)
-├── .env.example                      # 운영 환경 변수 템플릿 (SECRET_KEY, DEBUG, ALLOWED_HOSTS, ADMIN_URL)
+├── requirements.txt                  # 핵심 패키지 (Django, Pillow, python-dotenv, google-genai, pymupdf)
+├── .env                              # 로컬 비밀 환경 변수 (gemini-api-key 등, Git 제외)
+├── .env.example                      # 운영 환경 변수 템플릿 (SECRET_KEY, DEBUG, ALLOWED_HOSTS, ADMIN_URL, gemini-api-key)
 ├── .gitignore                        # db.sqlite3, /staticfiles/, /media/, .env 등 제외 (!.env.example 추적)
 ├── DEPLOY_PYTHONANYWHERE.md          # PythonAnywhere 단계별 배포·보안 설정 매뉴얼
 ├── README.md                         # 프로젝트 작동 구조 문서 (현재 파일)
@@ -78,14 +79,18 @@ work5/
 │   ├── admin.py                      # SongAdmin(SheetMusicInline 포함), SheetMusicAdmin
 │   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
 │   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리/메모링크·PDF뷰어 테스트 (11개)
+│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리/메모링크·PDF뷰어/AI스캔 테스트 (16개)
+│   ├── services/
+│   │   ├── __init__.py
+│   │   └── sheet_scanner.py          # PyMuPDF 1페이지 PNG 변환 + Gemini 비전 BPM·Key 추출 서비스
 │   ├── templatetags/
 │   │   ├── __init__.py
 │   │   └── playlist_extras.py        # linkify_memo XSS 안전 URL 자동 하이퍼링크 필터
 │   ├── migrations/
 │   │   ├── 0001_initial.py           # Song, SheetMusic 초기 마이그레이션
 │   │   ├── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
-│   │   └── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
+│   │   ├── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
+│   │   └── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
 │   ├── management/commands/
 │   │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
 │   ├── templates/playlist/
@@ -122,6 +127,7 @@ erDiagram
         URLField reference_url "참고 영상 링크"
         TextField memo "연주 메모 / 합주 주의사항"
         BooleanField is_setlist "셋리스트 즐겨찾기"
+        BooleanField is_ai_scanned "AI 스캔 완료 여부 (곡당 1회 제한)"
         DateTimeField created_at "등록일"
         DateTimeField updated_at "수정일"
     }
@@ -158,6 +164,8 @@ erDiagram
 | `/songs/bulk-update/` | POST | `bulk_update_songs` (`playlist:bulk_update_songs`) | 로그인(AJAX 403) | 선택 곡의 `status`/`category`/`is_setlist`를 ORM `.update()`로 일괄 갱신 + 최신 `stats` JSON 반환 |
 | `/song/<pk>/toggle-setlist/` | POST | `toggle_setlist` (`playlist:toggle_setlist`) | 로그인(항상 403) | 셋리스트 별표 토글 후 `is_setlist`, `setlist_count` JSON 반환 |
 | `/song/<pk>/quick-status/` | POST | `quick_status` (`playlist:quick_status`) | 로그인(항상 403) | 곡 상세에서 연습 상태 즉시 변경 JSON 반환 |
+| `/song/<pk>/scan-sheet/` | POST | `scan_song_sheet_view` (`playlist:scan_song_sheet`) | 로그인(항상 403) | 대표 악보 1페이지 Gemini AI 스캔(BPM·키 추출, 곡당 1회 제한) |
+| `/songs/bulk-scan/` | POST | `bulk_scan_songs` (`playlist:bulk_scan_songs`) | 로그인(항상 403) | 선택 곡 중 미스캔 악보 일괄 AI 스캔 (비어 있는 BPM·키만 채움) |
 | `/song/<pk>/sheets/upload/` | POST | `sheet_upload` (`playlist:sheet_upload`) | 로그인(AJAX 403) | 다중 악보 파일 업로드 (`_save_uploaded_sheets` 헬퍼 사용) |
 | `/song/<pk>/sheets/bulk-delete/` | POST | `sheet_bulk_delete` (`playlist:sheet_bulk_delete`) | 로그인(AJAX 403) | 선택한 여러 악보의 실제 파일과 DB 레코드 일괄 삭제 |
 | `/sheet/<sheet_id>/update/` | POST | `sheet_update` (`playlist:sheet_update`) | 로그인(AJAX 403) | 개별 악보 라벨·표시 순서 수정 |
@@ -232,6 +240,7 @@ erDiagram
 | `MEDIA_URL` / `MEDIA_ROOT` | `'/media/'` / `BASE_DIR / 'media'` |
 | `X_FRAME_OPTIONS` | `'SAMEORIGIN'` (PDF 동일 출처 `<iframe>` 임베드 허용) |
 | `LOGIN_URL` / `LOGIN_REDIRECT_URL` / `LOGOUT_REDIRECT_URL` | `'/login/'` / `'/'` / `'/'` |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | `load_dotenv(BASE_DIR / '.env')` 후 `gemini-api-key`(우선) 또는 `GEMINI_API_KEY` 로드, 모델 기본값 `'gemini-helium'` (`thinking_level=low`, `GEMINI_MODEL` 오버라이드 지원) |
 
 ### 운영 전용 보안 옵션 (`if not DEBUG:`)
 
@@ -275,7 +284,7 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 11개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 16개 항목을 검증합니다.
 1. `seed_songs` 151곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -287,6 +296,11 @@ python manage.py test playlist -v 2
 9. 다중 카테고리(`Piano`/`Band`/`Vocal`) 중복 선택, 배지 렌더링, 빈 선택 검증 및 일괄 변경 JSON 응답
 10. `linkify_memo` 필터 URL 자동 하이퍼링크(`http://`, `https://`, `www.`, 끝 문장부호 분리, `<br>`) 및 XSS 이스케이프 검증
 11. 곡 상세 페이지 메모 하이퍼링크, PDF.js CDN·보기 모드 토글(`single`/`spread`/`vertical`) 및 연주 모드 연동 마크업 검증
+12. AI 악보 스캔 비로그인 `403 JSON` 차단 및 `PyMuPDF` 1페이지 PNG 바이트 변환 검증
+13. 단건 AI 스캔 성공, 버튼 `disabled` / `✅ AI 스캔 완료` 전환, 재요청 `400` 차단 검증
+14. AI 스캔 API 오류 시 `is_ai_scanned=False` 유지 검증
+15. 일괄 AI 스캔 이미 스캔된 곡 건너뜀, 비어 있는 `bpm`/`song_key`만 채움 및 요약 메시지 검증
+16. `gemini-helium` 기본 모델 및 `thinking_level=low` 설정 전달 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

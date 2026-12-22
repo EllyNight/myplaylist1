@@ -250,6 +250,41 @@ button, input, select, textarea {
     background: rgba(244, 63, 94, 0.25);
 }
 
+.btn-ai-scan {
+    background: linear-gradient(135deg, rgba(139, 92, 246, 0.26) 0%, rgba(56, 189, 248, 0.24) 100%);
+    border-color: rgba(167, 139, 250, 0.5);
+    color: #E0E7FF;
+    box-shadow: 0 4px 16px rgba(139, 92, 246, 0.22);
+}
+
+.btn-ai-scan:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(139, 92, 246, 0.4) 0%, rgba(56, 189, 248, 0.36) 100%);
+    border-color: rgba(196, 181, 253, 0.72);
+    color: #FFFFFF;
+    transform: translateY(-1px);
+}
+
+.btn:disabled {
+    opacity: 0.68;
+    cursor: not-allowed;
+    transform: none !important;
+}
+
+.btn-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    border-top-color: #FFFFFF;
+    border-radius: 50%;
+    animation: btnSpin 0.7s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes btnSpin {
+    to { transform: rotate(360deg); }
+}
+
 .btn-ghost {
     background: transparent;
     color: var(--text-secondary);

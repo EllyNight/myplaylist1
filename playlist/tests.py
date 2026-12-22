@@ -1,6 +1,8 @@
 import json
 import tempfile
 
+from unittest.mock import patch
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -10,6 +12,12 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from playlist.models import MAX_SHEET_FILE_SIZE, SheetMusic, Song, validate_sheet_file
+from playlist.services.sheet_scanner import (
+    SheetScanError,
+    get_gemini_model,
+    render_first_sheet_to_png_bytes,
+    scan_sheet_image_with_gemini,
+)
 from playlist.templatetags.playlist_extras import linkify_memo
 
 User = get_user_model()
@@ -573,3 +581,159 @@ class PlaylistAppTests(TestCase):
         self.assertContains(resp, 'perf-pdf-mode-group')
         self.assertContains(resp, '새 탭 전체화면')
         self.assertContains(resp, '다운로드')
+
+    def _make_sample_pdf_bytes(self):
+        import fitz
+
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((72, 72), 'Test Score  ♩ = 83  Key: G')
+        pdf_bytes = doc.tobytes()
+        doc.close()
+        return pdf_bytes
+
+    def test_ai_scan_permissions_and_pdf_rendering(self):
+        song = Song.objects.create(number=500, title='AI 스캔 권한 곡', artist='테스터')
+        pdf_file = SimpleUploadedFile('sample.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf')
+        SheetMusic.objects.create(song=song, label='기본 악보', file=pdf_file, order=1)
+
+        # Unauthenticated requests blocked with 403 JSON
+        resp_single = self.client.post(reverse('playlist:scan_song_sheet', args=[song.pk]))
+        self.assertEqual(resp_single.status_code, 403)
+        self.assertEqual(resp_single.json()['error'], '로그인이 필요합니다.')
+
+        resp_bulk = self.client.post(reverse('playlist:bulk_scan_songs'))
+        self.assertEqual(resp_bulk.status_code, 403)
+        self.assertEqual(resp_bulk.json()['error'], '로그인이 필요합니다.')
+
+        # PyMuPDF renders page 1 to PNG bytes without external poppler
+        img_bytes, mime_type = render_first_sheet_to_png_bytes(song)
+        self.assertEqual(mime_type, 'image/png')
+        self.assertTrue(img_bytes.startswith(b'\x89PNG\r\n\x1a\n'))
+
+    @patch('playlist.views.scan_song_sheet')
+    def test_single_ai_scan_once_limit_and_ui_state(self, mock_scan):
+        mock_scan.return_value = {'bpm': 83, 'key': 'G'}
+        self.client.force_login(self.admin_user)
+
+        song = Song.objects.create(number=501, title='단건 스캔 곡', artist='테스터')
+        pdf_file = SimpleUploadedFile('single.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf')
+        SheetMusic.objects.create(song=song, label='피아노 악보', file=pdf_file, order=1)
+
+        # Before scan: active scan button shown
+        detail_before = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertContains(detail_before, '✨ AI 악보 스캔')
+        self.assertNotContains(detail_before, '✅ AI 스캔 완료')
+
+        # First scan succeeds
+        resp = self.client.post(
+            reverse('playlist:scan_song_sheet', args=[song.pk]),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data['bpm'], 83)
+        self.assertEqual(data['key'], 'G')
+        self.assertTrue(data['updated'])
+        self.assertTrue(data['is_ai_scanned'])
+        self.assertEqual(mock_scan.call_count, 1)
+
+        song.refresh_from_db()
+        self.assertEqual(song.bpm, 83)
+        self.assertEqual(song.song_key, 'G')
+        self.assertTrue(song.is_ai_scanned)
+
+        # After scan: button disabled with completed label
+        detail_after = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertContains(detail_after, '✅ AI 스캔 완료')
+        self.assertContains(detail_after, 'disabled')
+
+        # Second direct POST blocked with 400 and does NOT call Gemini again
+        resp_again = self.client.post(
+            reverse('playlist:scan_song_sheet', args=[song.pk]),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp_again.status_code, 400)
+        self.assertIn('이미 AI 스캔이 완료된 곡입니다.', resp_again.json()['error'])
+        self.assertEqual(mock_scan.call_count, 1)
+
+    @patch('playlist.views.scan_song_sheet')
+    def test_single_ai_scan_failure_does_not_mark_scanned(self, mock_scan):
+        mock_scan.side_effect = SheetScanError('Gemini API 네트워크 오류', status_code=502)
+        self.client.force_login(self.admin_user)
+
+        song = Song.objects.create(number=502, title='실패 테스트 곡', artist='테스터')
+        pdf_file = SimpleUploadedFile('fail.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf')
+        SheetMusic.objects.create(song=song, label='기본 악보', file=pdf_file, order=1)
+
+        resp = self.client.post(
+            reverse('playlist:scan_song_sheet', args=[song.pk]),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp.status_code, 502)
+        self.assertFalse(resp.json()['ok'])
+        song.refresh_from_db()
+        self.assertFalse(song.is_ai_scanned)
+
+    @patch('playlist.views.get_gemini_api_key', return_value='fake-valid-key')
+    @patch('playlist.views.scan_song_sheet')
+    def test_bulk_ai_scan_skips_scanned_and_only_fills_empty(self, mock_scan, mock_key):
+        mock_scan.return_value = {'bpm': 120, 'key': 'Em'}
+        self.client.force_login(self.admin_user)
+
+        # Already scanned song -> must be skipped
+        s_done = Song.objects.create(number=510, title='완료 곡', artist='A', is_ai_scanned=True)
+        SheetMusic.objects.create(
+            song=s_done,
+            label='악보',
+            file=SimpleUploadedFile('done.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf'),
+        )
+
+        # Unscanned song with existing BPM -> only empty song_key should be filled
+        s_partial = Song.objects.create(number=511, title='부분 입력 곡', artist='B', bpm=96, song_key='', is_ai_scanned=False)
+        SheetMusic.objects.create(
+            song=s_partial,
+            label='악보',
+            file=SimpleUploadedFile('partial.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf'),
+        )
+
+        # Unscanned song with NO sheet -> skipped safely
+        s_nosheet = Song.objects.create(number=512, title='악보 없는 곡', artist='C', is_ai_scanned=False)
+
+        resp = self.client.post(
+            reverse('playlist:bulk_scan_songs'),
+            data=json.dumps({'song_ids': [s_done.pk, s_partial.pk, s_nosheet.pk]}),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['scanned_count'], 1)
+        self.assertEqual(data['skipped_scanned_count'], 1)
+        self.assertEqual(data['skipped_no_sheet_count'], 1)
+        self.assertIn('1곡 스캔 완료', data['message'])
+        self.assertIn('1곡은 이미 스캔되어 건너뜀', data['message'])
+        self.assertEqual(mock_scan.call_count, 1)
+
+        s_partial.refresh_from_db()
+        self.assertEqual(s_partial.bpm, 96)  # existing BPM preserved
+        self.assertEqual(s_partial.song_key, 'Em')  # empty key filled
+        self.assertTrue(s_partial.is_ai_scanned)
+
+        s_nosheet.refresh_from_db()
+        self.assertFalse(s_nosheet.is_ai_scanned)
+
+    @patch('google.genai.Client')
+    def test_gemini_helium_model_and_thinking_level_low(self, mock_client_cls):
+        mock_response = type('Resp', (), {'text': '{"bpm": 108, "key": "Bb"}'})()
+        mock_generate = mock_client_cls.return_value.models.generate_content
+        mock_generate.return_value = mock_response
+
+        self.assertEqual(get_gemini_model(), 'gemini-helium')
+        result = scan_sheet_image_with_gemini(b'\x89PNG\r\n\x1a\n', api_key='fake-key')
+        self.assertEqual(result, {'bpm': 108, 'key': 'Bb'})
+
+        _, kwargs = mock_generate.call_args
+        self.assertEqual(kwargs['model'], 'gemini-helium')
+        self.assertEqual(kwargs['config'].thinking_config.thinking_level.value, 'LOW')

@@ -13,8 +13,19 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# 로컬/PythonAnywhere 공통 .env 자동 로드
+load_dotenv(BASE_DIR / '.env')
+
+# Gemini API 설정 (악보 PDF 자동 스캔)
+GEMINI_API_KEY = (
+    os.environ.get('gemini-api-key') or os.environ.get('GEMINI_API_KEY') or ''
+).strip()
+GEMINI_MODEL = (os.environ.get('GEMINI_MODEL') or 'gemini-helium').strip()
 
 
 # Quick-start development settings - unsuitable for production

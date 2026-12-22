@@ -186,6 +186,42 @@ os.environ['DJANGO_ADMIN_URL'] = '나만의-숨긴-관리자-경로/'  # 끝에 
 
 ---
 
+## Gemini AI 악보 스캔 기능 배포 설정
+
+악보 PDF/이미지 1페이지에서 BPM·키를 자동 추출하는 기능을 온라인 서버에서 사용하려면 아래 설정을 추가로 진행합니다.
+
+### 1. 패키지 설치 및 마이그레이션 적용
+PythonAnywhere Bash 콘솔(`playlist-env` 활성화 상태)에서 실행합니다.
+
+```bash
+cd ~/내레포이름
+source ~/.virtualenvs/playlist-env/bin/activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py collectstatic --noinput
+```
+
+> `pymupdf`(`fitz`)는 `poppler` 같은 외부 시스템 패키지 설치 없이 바로 동작합니다.
+
+### 2. Gemini API 키 등록 (택 1)
+- **방법 A: 프로젝트 루트에 `.env` 파일 생성 (권장 — `settings.py`가 `load_dotenv`로 자동 로드)**
+  ```bash
+  cat << 'EOF' > ~/내레포이름/.env
+  gemini-api-key=여기에_본인_API_키_입력
+  # GEMINI_MODEL=gemini-helium
+  EOF
+  chmod 600 ~/내레포이름/.env
+  ```
+- **방법 B: WSGI 파일에 직접 등록**
+  ```python
+  os.environ['gemini-api-key'] = '여기에_본인_API_키_입력'
+  # os.environ['GEMINI_MODEL'] = 'gemini-helium'
+  ```
+
+설정 후 **Web 탭 → Reload** 버튼을 클릭해 반영합니다. (무료/API 비용 보호를 위해 곡당 1회만 스캔할 수 있으며, 악보를 교체해 재스캔이 필요한 경우 숨겨진 관리자 페이지의 곡 목록에서 `AI 스캔 완료 여부` 체크를 해제하면 됩니다.)
+
+---
+
 ## 부록: 추후 코드를 수정해 재배포할 때
 
 로컬에서 수정 후 GitHub에 `git push` 했다면, PythonAnywhere Bash 콘솔에서 아래 명령만 실행한 뒤 Web 탭에서 **Reload** 버튼을 누르면 됩니다.

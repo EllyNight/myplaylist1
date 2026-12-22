@@ -113,6 +113,10 @@ class Song(models.Model):
         default=False,
         verbose_name='셋리스트 즐겨찾기',
     )
+    is_ai_scanned = models.BooleanField(
+        default=False,
+        verbose_name='AI 스캔 완료 여부',
+    )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='등록일')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='수정일')
 

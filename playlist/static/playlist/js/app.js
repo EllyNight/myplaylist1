@@ -1727,6 +1727,138 @@
     });
 
     /* ----------------------------------------------------------------------
+       9. Gemini AI Sheet Scanner (Single & Bulk — Admin Only)
+       ---------------------------------------------------------------------- */
+    const aiScanBtn = document.getElementById('ai-scan-sheet-btn');
+    if (aiScanBtn && aiScanBtn.dataset.scanUrl) {
+        const originalHtml = aiScanBtn.innerHTML;
+        aiScanBtn.addEventListener('click', async () => {
+            if (aiScanBtn.disabled) return;
+            const url = aiScanBtn.dataset.scanUrl;
+            aiScanBtn.disabled = true;
+            aiScanBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span> 스캔 중...';
+
+            try {
+                const resp = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': getCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    if (data.is_ai_scanned) {
+                        aiScanBtn.className = 'btn btn-emerald';
+                        aiScanBtn.innerHTML = '✅ AI 스캔 완료';
+                        aiScanBtn.disabled = true;
+                        showToast(data.error || '이미 AI 스캔이 완료된 곡입니다.', 'amber');
+                        return;
+                    }
+                    throw new Error(data.error || 'AI 스캔 중 오류가 발생했습니다.');
+                }
+
+                const keyEl = document.getElementById('detail-song-key');
+                const bpmEl = document.getElementById('detail-song-bpm');
+                if (keyEl && data.key) {
+                    keyEl.textContent = data.key;
+                }
+                if (bpmEl && data.bpm) {
+                    bpmEl.textContent = `${data.bpm} BPM`;
+                }
+
+                aiScanBtn.className = 'btn btn-emerald';
+                aiScanBtn.innerHTML = '✅ AI 스캔 완료';
+                aiScanBtn.disabled = true;
+                aiScanBtn.title = '이미 AI 스캔이 완료된 곡입니다';
+
+                const parts = [];
+                if (data.bpm) parts.push(`${data.bpm} BPM`);
+                if (data.key) parts.push(`${data.key} Key`);
+                const summary = parts.length ? parts.join(' / ') : '추출된 BPM·키 없음';
+                showToast(`스캔 완료: ${summary}`);
+            } catch (err) {
+                aiScanBtn.disabled = false;
+                aiScanBtn.innerHTML = originalHtml;
+                showToast(err.message || 'AI 스캔에 실패했습니다.', 'error');
+            }
+        });
+    }
+
+    const bulkAiScanBtn = document.getElementById('bulk-ai-scan-btn');
+    if (bulkAiScanBtn && songsContainer) {
+        const originalBulkHtml = bulkAiScanBtn.innerHTML;
+        bulkAiScanBtn.addEventListener('click', async () => {
+            const checked = Array.from(songsContainer.querySelectorAll('.song-select-cb:checked'));
+            if (!checked.length) {
+                showToast('먼저 스캔할 곡을 선택해 주세요.', 'amber');
+                return;
+            }
+
+            const songIds = checked.map((cb) => Number(cb.value));
+            const url = bulkAiScanBtn.dataset.bulkScanUrl;
+            bulkAiScanBtn.disabled = true;
+            bulkAiScanBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span> 스캔 중...';
+
+            try {
+                const resp = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify({ song_ids: songIds }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    throw new Error(data.error || '일괄 AI 스캔 중 오류가 발생했습니다.');
+                }
+
+                (data.updated_songs || []).forEach((item) => {
+                    const row = songsContainer.querySelector(`.song-item[data-song-id="${item.id}"]`);
+                    if (!row) return;
+                    row.dataset.aiScanned = '1';
+
+                    const extraMeta = row.querySelector('[data-song-extra-meta]');
+                    if (extraMeta) {
+                        extraMeta.innerHTML = '';
+                        if (item.key) {
+                            const keyBadge = document.createElement('span');
+                            keyBadge.className = 'badge badge-meta';
+                            keyBadge.textContent = item.key;
+                            extraMeta.appendChild(keyBadge);
+                        }
+                        if (item.bpm) {
+                            const bpmBadge = document.createElement('span');
+                            bpmBadge.className = 'badge badge-meta';
+                            bpmBadge.textContent = `${item.bpm} BPM`;
+                            extraMeta.appendChild(bpmBadge);
+                        }
+                    }
+                });
+
+                checked.forEach((cb) => {
+                    cb.checked = false;
+                });
+                if (typeof window.__syncBulkUI === 'function') {
+                    window.__syncBulkUI();
+                }
+
+                showToast(
+                    data.message || `${data.scanned_count}곡 스캔 완료`,
+                    data.scanned_count > 0 ? 'success' : 'amber'
+                );
+            } catch (err) {
+                showToast(err.message || '일괄 AI 스캔 실패', 'error');
+            } finally {
+                bulkAiScanBtn.disabled = false;
+                bulkAiScanBtn.innerHTML = originalBulkHtml;
+            }
+        });
+    }
+
+    /* ----------------------------------------------------------------------
        8. Song Delete Confirmation Modal (Detail page)
        ---------------------------------------------------------------------- */
     const openDeleteModalBtn = document.getElementById('open-delete-song-modal');
