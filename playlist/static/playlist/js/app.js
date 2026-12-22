@@ -694,8 +694,407 @@
     }
 
     /* ----------------------------------------------------------------------
-       5. Lightbox (Image Sheets) & Performance Mode (All Sheets Fullscreen)
+       5. PDF.js Custom Viewer, Lightbox (Images) & Performance Mode (All Sheets)
        ---------------------------------------------------------------------- */
+    const PDF_VIEW_MODE_KEY = 'pb_pdf_view_mode';
+    const PDFJS_WORKER_SRC = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SRC;
+    }
+
+    function getSavedPdfMode() {
+        const saved = localStorage.getItem(PDF_VIEW_MODE_KEY);
+        return ['single', 'spread', 'vertical'].includes(saved) ? saved : 'single';
+    }
+
+    function createPdfViewer(options) {
+        const {
+            pdfUrl,
+            pdfTitle = 'PDF 악보',
+            stageWrapEl,
+            viewportEl,
+            statusEl,
+            pageInfoEl,
+            zoomDisplayEl,
+            modeButtons = [],
+            prevButtons = [],
+            nextButtons = [],
+            initialMode = getSavedPdfMode(),
+            initialZoom = 100,
+            onStateChange = null,
+        } = options;
+
+        let pdfDoc = null;
+        let numPages = 0;
+        let currentPage = 1;
+        let mode = ['single', 'spread', 'vertical'].includes(initialMode) ? initialMode : 'single';
+        let zoom = initialZoom;
+        let renderSeq = 0;
+        let destroyed = false;
+        let fallbackActive = false;
+
+        function emitState() {
+            updateControls();
+            if (typeof onStateChange === 'function') {
+                onStateChange(getState());
+            }
+        }
+
+        function getState() {
+            return { mode, currentPage, numPages, zoom, fallbackActive };
+        }
+
+        function getPageLabel() {
+            if (!numPages) return '- / -';
+            if (mode === 'spread') {
+                const endPage = Math.min(currentPage + 1, numPages);
+                return endPage > currentPage
+                    ? `${currentPage}-${endPage} / ${numPages}`
+                    : `${currentPage} / ${numPages}`;
+            }
+            if (mode === 'vertical') {
+                return `전체 ${numPages}쪽`;
+            }
+            return `${currentPage} / ${numPages}`;
+        }
+
+        function canPrev() {
+            return !fallbackActive && numPages > 0 && mode !== 'vertical' && currentPage > 1;
+        }
+
+        function canNext() {
+            if (fallbackActive || !numPages || mode === 'vertical') return false;
+            const step = mode === 'spread' ? 2 : 1;
+            return currentPage + step <= numPages;
+        }
+
+        function updateControls() {
+            if (pageInfoEl) pageInfoEl.textContent = getPageLabel();
+            if (zoomDisplayEl) zoomDisplayEl.textContent = `${zoom}%`;
+
+            modeButtons.forEach((btn) => {
+                const btnMode = btn.dataset.pdfMode || btn.dataset.perfPdfMode;
+                btn.classList.toggle('active', btnMode === mode);
+            });
+
+            prevButtons.forEach((btn) => {
+                btn.disabled = !canPrev();
+            });
+            nextButtons.forEach((btn) => {
+                btn.disabled = !canNext();
+            });
+
+            if (stageWrapEl) {
+                stageWrapEl.classList.toggle('mode-single', mode === 'single');
+                stageWrapEl.classList.toggle('mode-spread', mode === 'spread');
+                stageWrapEl.classList.toggle('mode-vertical', mode === 'vertical');
+            }
+            if (viewportEl) {
+                viewportEl.classList.toggle('mode-single', mode === 'single');
+                viewportEl.classList.toggle('mode-spread', mode === 'spread');
+                viewportEl.classList.toggle('mode-vertical', mode === 'vertical');
+                viewportEl.classList.toggle('is-zoomed', zoom > 100);
+            }
+        }
+
+        function renderIframeFallback(message) {
+            fallbackActive = true;
+            if (statusEl) {
+                statusEl.textContent = message || '';
+                statusEl.classList.toggle('is-error', Boolean(message));
+                statusEl.classList.toggle('is-hidden', !message);
+            }
+            if (viewportEl) {
+                viewportEl.innerHTML = '';
+                const iframe = document.createElement('iframe');
+                iframe.src = `${pdfUrl}#toolbar=1&view=FitH`;
+                iframe.className = 'sheet-pdf-iframe';
+                iframe.title = pdfTitle;
+                viewportEl.appendChild(iframe);
+            }
+            emitState();
+        }
+
+        async function renderPageCanvas(pageNumber, baseWidth, mySeq) {
+            const page = await pdfDoc.getPage(pageNumber);
+            if (destroyed || mySeq !== renderSeq) return null;
+
+            const unscaled = page.getViewport({ scale: 1 });
+            const fitScale = Math.max(0.25, baseWidth / unscaled.width);
+            const displayScale = fitScale * (zoom / 100);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            const cssViewport = page.getViewport({ scale: displayScale });
+            const renderViewport = page.getViewport({ scale: displayScale * dpr });
+
+            const frame = document.createElement('div');
+            frame.className = 'pdf-page-frame';
+
+            const canvas = document.createElement('canvas');
+            canvas.className = 'pdf-page-canvas';
+            canvas.width = Math.floor(renderViewport.width);
+            canvas.height = Math.floor(renderViewport.height);
+            canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+            canvas.style.height = `${Math.floor(cssViewport.height)}px`;
+
+            const ctx = canvas.getContext('2d');
+            await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+            if (destroyed || mySeq !== renderSeq) return null;
+
+            frame.appendChild(canvas);
+            if (numPages > 1) {
+                const label = document.createElement('span');
+                label.className = 'pdf-page-label';
+                label.textContent = `${pageNumber} / ${numPages}`;
+                frame.appendChild(label);
+            }
+            return frame;
+        }
+
+        async function render() {
+            if (!pdfDoc || destroyed || fallbackActive || !viewportEl) return;
+            const mySeq = ++renderSeq;
+            emitState();
+
+            const rawWidth = viewportEl.clientWidth || (stageWrapEl && stageWrapEl.clientWidth) || 900;
+            let pagesToRender = [];
+            let targetWidth = Math.max(260, rawWidth - 16);
+
+            if (mode === 'single') {
+                pagesToRender = [currentPage];
+                targetWidth = Math.min(targetWidth, 980);
+            } else if (mode === 'spread') {
+                if (currentPage % 2 === 0 && currentPage > 1) {
+                    currentPage -= 1;
+                }
+                pagesToRender = [currentPage];
+                if (currentPage + 1 <= numPages) {
+                    pagesToRender.push(currentPage + 1);
+                }
+                const singleOnly = pagesToRender.length === 1;
+                viewportEl.classList.toggle('single-page-only', singleOnly);
+                targetWidth = singleOnly
+                    ? Math.min(targetWidth, 980)
+                    : Math.max(180, (rawWidth - 28) / 2);
+            } else {
+                pagesToRender = Array.from({ length: numPages }, (_, idx) => idx + 1);
+                targetWidth = Math.min(targetWidth, 980);
+            }
+
+            if (statusEl) {
+                statusEl.classList.add('is-hidden');
+            }
+            viewportEl.innerHTML = '';
+
+            try {
+                for (const pNum of pagesToRender) {
+                    const frame = await renderPageCanvas(pNum, targetWidth, mySeq);
+                    if (destroyed || mySeq !== renderSeq) return;
+                    if (frame) viewportEl.appendChild(frame);
+                }
+            } catch (err) {
+                if (destroyed || mySeq !== renderSeq) return;
+                renderIframeFallback('PDF 페이지 렌더링 중 문제가 발생해 기본 뷰어로 전환했습니다.');
+            }
+            emitState();
+        }
+
+        function setMode(nextMode) {
+            if (!['single', 'spread', 'vertical'].includes(nextMode)) return;
+            mode = nextMode;
+            localStorage.setItem(PDF_VIEW_MODE_KEY, mode);
+            if (mode === 'spread' && currentPage % 2 === 0 && currentPage > 1) {
+                currentPage -= 1;
+            }
+            render();
+        }
+
+        function goPrevPage() {
+            if (!canPrev()) return false;
+            const step = mode === 'spread' ? 2 : 1;
+            currentPage = Math.max(1, currentPage - step);
+            if (mode === 'spread' && currentPage % 2 === 0 && currentPage > 1) {
+                currentPage -= 1;
+            }
+            render();
+            return true;
+        }
+
+        function goNextPage() {
+            if (!canNext()) return false;
+            const step = mode === 'spread' ? 2 : 1;
+            currentPage = Math.min(numPages, currentPage + step);
+            render();
+            return true;
+        }
+
+        function setZoom(nextZoom) {
+            zoom = Math.max(50, Math.min(240, nextZoom));
+            render();
+        }
+
+        function zoomIn() { setZoom(zoom + 20); }
+        function zoomOut() { setZoom(zoom - 20); }
+        function zoomReset() { setZoom(100); }
+
+        // Bind touch swipe & left/right click navigation on stageWrapEl
+        let touchStartX = 0;
+        let touchStartY = 0;
+        function handleTouchStart(e) {
+            if (mode === 'vertical' || zoom > 100 || !e.touches || e.touches.length !== 1) return;
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        }
+        function handleTouchEnd(e) {
+            if (mode === 'vertical' || zoom > 100 || !e.changedTouches || e.changedTouches.length !== 1) return;
+            const dx = e.changedTouches[0].clientX - touchStartX;
+            const dy = e.changedTouches[0].clientY - touchStartY;
+            if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                if (dx < 0) goNextPage();
+                else goPrevPage();
+            }
+        }
+        function handleStageClick(e) {
+            if (mode === 'vertical' || zoom > 100 || fallbackActive) return;
+            if (e.target.closest('button, a, select, input, iframe')) return;
+            const rect = stageWrapEl.getBoundingClientRect();
+            const relX = (e.clientX - rect.left) / rect.width;
+            if (relX < 0.24) goPrevPage();
+            else if (relX > 0.76) goNextPage();
+        }
+
+        if (stageWrapEl) {
+            stageWrapEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+            stageWrapEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+            stageWrapEl.addEventListener('click', handleStageClick);
+        }
+
+        let resizeTimer = null;
+        function handleResize() {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                if (!destroyed && pdfDoc && !fallbackActive) render();
+            }, 180);
+        }
+        window.addEventListener('resize', handleResize);
+
+        async function load() {
+            updateControls();
+            if (!window.pdfjsLib || !window.pdfjsLib.getDocument) {
+                renderIframeFallback('PDF.js를 불러오지 못해 브라우저 기본 PDF 뷰어로 표시합니다.');
+                return;
+            }
+            try {
+                if (statusEl) {
+                    statusEl.textContent = 'PDF 악보를 불러오는 중입니다...';
+                    statusEl.classList.remove('is-hidden', 'is-error');
+                }
+                const task = window.pdfjsLib.getDocument(pdfUrl);
+                pdfDoc = await task.promise;
+                if (destroyed) return;
+                numPages = pdfDoc.numPages || 1;
+                currentPage = 1;
+                await render();
+            } catch (err) {
+                if (destroyed) return;
+                renderIframeFallback('PDF를 커스텀 뷰어로 열지 못해 기본 뷰어로 전환했습니다.');
+            }
+        }
+
+        function destroy() {
+            destroyed = true;
+            renderSeq += 1;
+            clearTimeout(resizeTimer);
+            window.removeEventListener('resize', handleResize);
+            if (stageWrapEl) {
+                stageWrapEl.removeEventListener('touchstart', handleTouchStart);
+                stageWrapEl.removeEventListener('touchend', handleTouchEnd);
+                stageWrapEl.removeEventListener('click', handleStageClick);
+            }
+            if (pdfDoc && typeof pdfDoc.destroy === 'function') {
+                pdfDoc.destroy().catch(() => {});
+            }
+            pdfDoc = null;
+        }
+
+        load();
+
+        return {
+            setMode,
+            goPrevPage,
+            goNextPage,
+            canPrev,
+            canNext,
+            zoomIn,
+            zoomOut,
+            zoomReset,
+            rerender: render,
+            getState,
+            destroy,
+        };
+    }
+
+    // Initialize inline PDF.js viewers on song_detail page
+    const inlinePdfViewers = [];
+    document.querySelectorAll('[data-pdf-viewer]').forEach((shell) => {
+        const modeButtons = Array.from(shell.querySelectorAll('[data-pdf-mode]'));
+        const prevButtons = Array.from(shell.querySelectorAll('[data-pdf-prev], [data-pdf-stage-prev]'));
+        const nextButtons = Array.from(shell.querySelectorAll('[data-pdf-next], [data-pdf-stage-next]'));
+        const zoomOutBtn = shell.querySelector('[data-pdf-zoom-out]');
+        const zoomInBtn = shell.querySelector('[data-pdf-zoom-in]');
+        const zoomResetBtn = shell.querySelector('[data-pdf-zoom-reset]');
+
+        const viewer = createPdfViewer({
+            pdfUrl: shell.dataset.pdfUrl,
+            pdfTitle: shell.dataset.pdfTitle || 'PDF 악보',
+            stageWrapEl: shell.querySelector('[data-pdf-stage-wrap]'),
+            viewportEl: shell.querySelector('[data-pdf-viewport]'),
+            statusEl: shell.querySelector('[data-pdf-status]'),
+            pageInfoEl: shell.querySelector('[data-pdf-page-info]'),
+            zoomDisplayEl: shell.querySelector('[data-pdf-zoom-display]'),
+            modeButtons,
+            prevButtons,
+            nextButtons,
+        });
+
+        modeButtons.forEach((btn) => {
+            btn.addEventListener('click', () => viewer.setMode(btn.dataset.pdfMode));
+        });
+        prevButtons.forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                viewer.goPrevPage();
+            });
+        });
+        nextButtons.forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                viewer.goNextPage();
+            });
+        });
+        if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => viewer.zoomOut());
+        if (zoomInBtn) zoomInBtn.addEventListener('click', () => viewer.zoomIn());
+        if (zoomResetBtn) zoomResetBtn.addEventListener('click', () => viewer.zoomReset());
+
+        inlinePdfViewers.push({ shell, viewer });
+    });
+
+    // Ensure inline PDF viewers re-measure width when switching sheet tabs
+    if (sheetTabs.length && inlinePdfViewers.length) {
+        sheetTabs.forEach((tab) => {
+            tab.addEventListener('click', () => {
+                setTimeout(() => {
+                    inlinePdfViewers.forEach(({ shell, viewer }) => {
+                        const card = shell.closest('[data-sheet-card]');
+                        if (card && !card.classList.contains('hidden-tab')) {
+                            viewer.rerender();
+                        }
+                    });
+                }, 40);
+            });
+        });
+    }
+
     const sheetDataEl = document.getElementById('song-sheets-data');
     if (sheetDataEl) {
         let allSheets = [];
@@ -763,7 +1162,7 @@
         if (lbZoomOut) lbZoomOut.addEventListener('click', () => { lbZoom = Math.max(40, lbZoom - 20); renderLightbox(); });
         if (lbZoomReset) lbZoomReset.addEventListener('click', () => { lbZoom = 100; renderLightbox(); });
 
-        // --- Performance Mode (Fullscreen Focus Viewer for All Sheets) ---
+        // --- Performance Mode (Fullscreen Focus Viewer for Images & PDF.js) ---
         const perfModal = document.getElementById('performance-modal');
         const perfStage = document.getElementById('perf-stage');
         const perfSelect = document.getElementById('perf-sheet-select');
@@ -772,13 +1171,39 @@
         const perfNext = document.getElementById('perf-next');
         const perfZoomGroup = document.getElementById('perf-zoom-group');
         const perfZoomDisplay = document.getElementById('perf-zoom-display');
+        const perfPdfModeGroup = document.getElementById('perf-pdf-mode-group');
+        const perfPdfModeButtons = Array.from(document.querySelectorAll('[data-perf-pdf-mode]'));
+        const perfPdfPageInfo = document.getElementById('perf-pdf-page-info');
+        const perfOpenTab = document.getElementById('perf-open-tab');
+
         let perfIndex = 0;
         let perfZoom = 100;
+        let activePerfPdfViewer = null;
+
+        function destroyPerfPdfViewer() {
+            if (activePerfPdfViewer) {
+                activePerfPdfViewer.destroy();
+                activePerfPdfViewer = null;
+            }
+        }
+
+        function syncPerfNavButtons() {
+            const pdfCanPrev = activePerfPdfViewer ? activePerfPdfViewer.canPrev() : false;
+            const pdfCanNext = activePerfPdfViewer ? activePerfPdfViewer.canNext() : false;
+            if (perfPrev) perfPrev.disabled = !pdfCanPrev && perfIndex <= 0;
+            if (perfNext) perfNext.disabled = !pdfCanNext && perfIndex >= allSheets.length - 1;
+        }
 
         function renderPerfSheet() {
             if (!allSheets.length || !perfStage) return;
+            destroyPerfPdfViewer();
             const sheet = allSheets[perfIndex];
             perfStage.innerHTML = '';
+
+            if (perfOpenTab) {
+                perfOpenTab.href = sheet.url;
+                perfOpenTab.style.display = sheet.url ? 'inline-flex' : 'none';
+            }
 
             if (sheet.is_image) {
                 const img = document.createElement('img');
@@ -788,19 +1213,75 @@
                 img.style.maxWidth = perfZoom > 100 ? 'none' : '100%';
                 perfStage.appendChild(img);
                 if (perfZoomGroup) perfZoomGroup.style.display = 'inline-flex';
+                if (perfPdfModeGroup) perfPdfModeGroup.style.display = 'none';
+                if (perfPdfPageInfo) perfPdfPageInfo.style.display = 'none';
+                if (perfZoomDisplay) perfZoomDisplay.textContent = `${perfZoom}%`;
             } else if (sheet.is_pdf) {
-                const iframe = document.createElement('iframe');
-                iframe.src = `${sheet.url}#toolbar=1&view=FitH`;
-                iframe.title = sheet.label;
-                perfStage.appendChild(iframe);
-                if (perfZoomGroup) perfZoomGroup.style.display = 'none';
+                if (perfZoomGroup) perfZoomGroup.style.display = 'inline-flex';
+                if (perfPdfModeGroup) perfPdfModeGroup.style.display = 'inline-flex';
+                if (perfPdfPageInfo) perfPdfPageInfo.style.display = 'inline-flex';
+
+                const shell = document.createElement('div');
+                shell.className = 'pdf-viewer-shell perf-pdf-shell';
+
+                const stageWrap = document.createElement('div');
+                stageWrap.className = 'pdf-stage-wrap';
+
+                const statusEl = document.createElement('div');
+                statusEl.className = 'pdf-status';
+                statusEl.textContent = 'PDF 악보를 불러오는 중입니다...';
+
+                const viewportEl = document.createElement('div');
+                viewportEl.className = 'pdf-pages-viewport';
+
+                stageWrap.append(statusEl, viewportEl);
+                shell.appendChild(stageWrap);
+                perfStage.appendChild(shell);
+
+                activePerfPdfViewer = createPdfViewer({
+                    pdfUrl: sheet.url,
+                    pdfTitle: sheet.label,
+                    stageWrapEl: stageWrap,
+                    viewportEl,
+                    statusEl,
+                    pageInfoEl: perfPdfPageInfo,
+                    zoomDisplayEl: perfZoomDisplay,
+                    modeButtons: perfPdfModeButtons,
+                    initialMode: getSavedPdfMode(),
+                    initialZoom: perfZoom,
+                    onStateChange: () => {
+                        syncPerfNavButtons();
+                    },
+                });
             }
 
             if (perfSelect) perfSelect.value = String(perfIndex);
             if (perfCounter) perfCounter.textContent = `${perfIndex + 1} / ${allSheets.length}`;
-            if (perfZoomDisplay) perfZoomDisplay.textContent = `${perfZoom}%`;
-            if (perfPrev) perfPrev.disabled = perfIndex <= 0;
-            if (perfNext) perfNext.disabled = perfIndex >= allSheets.length - 1;
+            syncPerfNavButtons();
+        }
+
+        function handlePerfPrev() {
+            if (activePerfPdfViewer && activePerfPdfViewer.goPrevPage()) {
+                syncPerfNavButtons();
+                return;
+            }
+            if (perfIndex > 0) {
+                perfIndex -= 1;
+                perfZoom = 100;
+                renderPerfSheet();
+            }
+        }
+
+        function handlePerfNext() {
+            if (activePerfPdfViewer && activePerfPdfViewer.goNextPage()) {
+                syncPerfNavButtons();
+                return;
+            }
+            if (perfIndex < allSheets.length - 1) {
+                perfIndex += 1;
+                perfZoom = 100;
+                renderPerfSheet();
+            }
         }
 
         function openPerformanceMode(startIndex = 0) {
@@ -822,6 +1303,7 @@
 
         function closePerformanceMode() {
             if (!perfModal) return;
+            destroyPerfPdfViewer();
             if (document.fullscreenElement) {
                 document.exitFullscreen().catch(() => {});
             }
@@ -836,10 +1318,18 @@
             });
         });
 
+        perfPdfModeButtons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (activePerfPdfViewer) {
+                    activePerfPdfViewer.setMode(btn.dataset.perfPdfMode);
+                }
+            });
+        });
+
         const perfClose = document.getElementById('perf-close');
         if (perfClose) perfClose.addEventListener('click', closePerformanceMode);
-        if (perfPrev) perfPrev.addEventListener('click', () => { if (perfIndex > 0) { perfIndex--; perfZoom = 100; renderPerfSheet(); } });
-        if (perfNext) perfNext.addEventListener('click', () => { if (perfIndex < allSheets.length - 1) { perfIndex++; perfZoom = 100; renderPerfSheet(); } });
+        if (perfPrev) perfPrev.addEventListener('click', handlePerfPrev);
+        if (perfNext) perfNext.addEventListener('click', handlePerfNext);
         if (perfSelect) {
             perfSelect.addEventListener('change', () => {
                 perfIndex = Number(perfSelect.value);
@@ -851,9 +1341,36 @@
         const perfZoomIn = document.getElementById('perf-zoom-in');
         const perfZoomOut = document.getElementById('perf-zoom-out');
         const perfZoomReset = document.getElementById('perf-zoom-reset');
-        if (perfZoomIn) perfZoomIn.addEventListener('click', () => { perfZoom = Math.min(260, perfZoom + 20); renderPerfSheet(); });
-        if (perfZoomOut) perfZoomOut.addEventListener('click', () => { perfZoom = Math.max(40, perfZoom - 20); renderPerfSheet(); });
-        if (perfZoomReset) perfZoomReset.addEventListener('click', () => { perfZoom = 100; renderPerfSheet(); });
+        if (perfZoomIn) {
+            perfZoomIn.addEventListener('click', () => {
+                if (activePerfPdfViewer) {
+                    activePerfPdfViewer.zoomIn();
+                } else {
+                    perfZoom = Math.min(260, perfZoom + 20);
+                    renderPerfSheet();
+                }
+            });
+        }
+        if (perfZoomOut) {
+            perfZoomOut.addEventListener('click', () => {
+                if (activePerfPdfViewer) {
+                    activePerfPdfViewer.zoomOut();
+                } else {
+                    perfZoom = Math.max(40, perfZoom - 20);
+                    renderPerfSheet();
+                }
+            });
+        }
+        if (perfZoomReset) {
+            perfZoomReset.addEventListener('click', () => {
+                if (activePerfPdfViewer) {
+                    activePerfPdfViewer.zoomReset();
+                } else {
+                    perfZoom = 100;
+                    renderPerfSheet();
+                }
+            });
+        }
 
         const perfToggleHud = document.getElementById('perf-toggle-hud');
         const perfRestoreHud = document.getElementById('perf-restore-hud');
@@ -864,8 +1381,13 @@
             perfRestoreHud.addEventListener('click', () => perfModal.classList.remove('hud-hidden'));
         }
 
-        // Keyboard shortcuts for Lightbox & Performance Mode
+        // Keyboard shortcuts for Lightbox, Performance Mode & visible inline PDF viewer
         document.addEventListener('keydown', (e) => {
+            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+            if (['input', 'textarea', 'select'].includes(tag) || (e.target && e.target.isContentEditable)) {
+                return;
+            }
+
             if (lightbox && lightbox.classList.contains('open')) {
                 if (e.key === 'Escape') closeLightbox();
                 else if (e.key === 'ArrowLeft' && lbIndex > 0) { lbIndex--; lbZoom = 100; renderLightbox(); }
@@ -875,11 +1397,30 @@
                 else if (e.key === '0') { lbZoom = 100; renderLightbox(); }
             } else if (perfModal && perfModal.classList.contains('open')) {
                 if (e.key === 'Escape') closePerformanceMode();
-                else if (e.key === 'ArrowLeft' && perfIndex > 0) { perfIndex--; perfZoom = 100; renderPerfSheet(); }
-                else if (e.key === 'ArrowRight' && perfIndex < allSheets.length - 1) { perfIndex++; perfZoom = 100; renderPerfSheet(); }
-                else if (e.key === '+' || e.key === '=') { perfZoom = Math.min(260, perfZoom + 20); renderPerfSheet(); }
-                else if (e.key === '-') { perfZoom = Math.max(40, perfZoom - 20); renderPerfSheet(); }
-                else if (e.key === '0') { perfZoom = 100; renderPerfSheet(); }
+                else if (e.key === 'ArrowLeft') { e.preventDefault(); handlePerfPrev(); }
+                else if (e.key === 'ArrowRight') { e.preventDefault(); handlePerfNext(); }
+                else if (e.key === '+' || e.key === '=') {
+                    if (activePerfPdfViewer) activePerfPdfViewer.zoomIn();
+                    else { perfZoom = Math.min(260, perfZoom + 20); renderPerfSheet(); }
+                } else if (e.key === '-') {
+                    if (activePerfPdfViewer) activePerfPdfViewer.zoomOut();
+                    else { perfZoom = Math.max(40, perfZoom - 20); renderPerfSheet(); }
+                } else if (e.key === '0') {
+                    if (activePerfPdfViewer) activePerfPdfViewer.zoomReset();
+                    else { perfZoom = 100; renderPerfSheet(); }
+                }
+            } else if (inlinePdfViewers.length && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                const activeInline = inlinePdfViewers.find(({ shell }) => {
+                    const card = shell.closest('[data-sheet-card]');
+                    return card && !card.classList.contains('hidden-tab');
+                });
+                if (activeInline) {
+                    const state = activeInline.viewer.getState();
+                    if (state.mode !== 'vertical') {
+                        if (e.key === 'ArrowLeft') activeInline.viewer.goPrevPage();
+                        else activeInline.viewer.goNextPage();
+                    }
+                }
             }
         });
     }

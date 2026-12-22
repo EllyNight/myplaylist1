@@ -10,6 +10,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from playlist.models import MAX_SHEET_FILE_SIZE, SheetMusic, Song, validate_sheet_file
+from playlist.templatetags.playlist_extras import linkify_memo
 
 User = get_user_model()
 
@@ -511,3 +512,64 @@ class PlaylistAppTests(TestCase):
             applied['category_badges'],
             [{'code': 'PIANO', 'label': 'Piano'}, {'code': 'VOCAL', 'label': 'Vocal'}],
         )
+
+    def test_linkify_memo_filter_and_xss_safety(self):
+        raw = (
+            '유튜브 참고: https://www.youtube.com/watch?v=abc123.\n'
+            'HTTP 링크: http://example.com/score?a=1&b=2)\n'
+            'WWW 링크: www.google.com, 확인!\n'
+            '<script>alert("xss")</script>'
+        )
+        html = str(linkify_memo(raw))
+        self.assertIn(
+            '<a href="https://www.youtube.com/watch?v=abc123" target="_blank" rel="noopener noreferrer" class="memo-link">https://www.youtube.com/watch?v=abc123</a>.',
+            html,
+        )
+        self.assertIn(
+            '<a href="http://example.com/score?a=1&amp;b=2" target="_blank" rel="noopener noreferrer" class="memo-link">http://example.com/score?a=1&amp;b=2</a>)',
+            html,
+        )
+        self.assertIn(
+            '<a href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="memo-link">www.google.com</a>,',
+            html,
+        )
+        self.assertIn('<br>', html)
+        self.assertNotIn('<script>', html)
+        self.assertIn('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;', html)
+        self.assertEqual(linkify_memo(''), '')
+
+    def test_song_detail_memo_links_and_pdf_viewer_markup(self):
+        song = Song.objects.create(
+            number=400,
+            title='PDF 테스트 곡',
+            artist='테스터',
+            memo='인트로 참고 https://youtu.be/test123\n브릿지: www.example.com/sheet\n<b>굵게아님</b>',
+        )
+        pdf_file = SimpleUploadedFile('test_score.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        SheetMusic.objects.create(song=song, label='풀 스코어', file=pdf_file, order=1)
+
+        resp = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertEqual(resp.status_code, 200)
+
+        # Auto-linked memo + linebreaks + XSS escape
+        self.assertContains(
+            resp,
+            '<a href="https://youtu.be/test123" target="_blank" rel="noopener noreferrer" class="memo-link">https://youtu.be/test123</a>',
+        )
+        self.assertContains(
+            resp,
+            '<a href="https://www.example.com/sheet" target="_blank" rel="noopener noreferrer" class="memo-link">www.example.com/sheet</a>',
+        )
+        self.assertContains(resp, '<br>')
+        self.assertNotContains(resp, '<b>굵게아님</b>')
+        self.assertContains(resp, '&lt;b&gt;굵게아님&lt;/b&gt;')
+
+        # PDF.js CDN & custom viewer controls
+        self.assertContains(resp, 'pdfjs-dist@3.11.174/build/pdf.min.js')
+        self.assertContains(resp, 'data-pdf-viewer')
+        self.assertContains(resp, 'data-pdf-mode="single"')
+        self.assertContains(resp, 'data-pdf-mode="spread"')
+        self.assertContains(resp, 'data-pdf-mode="vertical"')
+        self.assertContains(resp, 'perf-pdf-mode-group')
+        self.assertContains(resp, '새 탭 전체화면')
+        self.assertContains(resp, '다운로드')

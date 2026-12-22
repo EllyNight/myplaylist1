@@ -68,7 +68,7 @@ work5/
 ├── media/                            # 업로드된 악보 PDF/이미지 저장소 (Git 제외)
 ├── django_project/
 │   ├── settings.py                   # 앱 등록, ko-kr/Asia/Seoul, DEBUG/SECRET_KEY 환경변수, STATIC/MEDIA, LOGIN 리다이렉트
-│   ├── urls.py                       # 루트(/ → playlist), /blog/, /admin/, 개발 환경 /media/ 서빙
+│   ├── urls.py                       # 루트(/ → playlist), /blog/, /{DJANGO_ADMIN_URL}, 개발 환경 /media/ 서빙
 │   ├── wsgi.py                       # WSGI 배포 진입점
 │   └── asgi.py                       # ASGI 진입점
 ├── playlist/
@@ -78,7 +78,10 @@ work5/
 │   ├── admin.py                      # SongAdmin(SheetMusicInline 포함), SheetMusicAdmin
 │   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
 │   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리 테스트 (9개)
+│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리/메모링크·PDF뷰어 테스트 (11개)
+│   ├── templatetags/
+│   │   ├── __init__.py
+│   │   └── playlist_extras.py        # linkify_memo XSS 안전 URL 자동 하이퍼링크 필터
 │   ├── migrations/
 │   │   ├── 0001_initial.py           # Song, SheetMusic 초기 마이그레이션
 │   │   ├── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
@@ -89,12 +92,12 @@ work5/
 │   │   ├── base.html                 # 공통 다크 스튜디오 헤더/네비게이션/토스트
 │   │   ├── login.html                # 관리자 로그인 페이지 (글래스모피즘 카드)
 │   │   ├── song_list.html            # 메인 플레이리스트 (통계 바, 필터, 리스트/카드, 일괄 편집 바)
-│   │   ├── song_detail.html          # 곡 상세, 인라인 악보 뷰어, 라이트박스, 연주 모드, 악보 관리
+│   │   ├── song_detail.html          # 곡 상세, 메모 자동 링크, PDF.js 뷰어, 라이트박스, 연주 모드, 악보 관리
 │   │   ├── song_form.html            # 곡 등록/수정 폼 + 드래그 앤 드롭 업로드 + 등록 악보 일괄 관리
 │   │   └── song_confirm_delete.html  # 곡 삭제 확인 페이지
 │   └── static/playlist/
 │       ├── css/style.css             # 다크 모드 테마, 글래스모피즘, 반응형 레이아웃
-│       └── js/app.js                 # 실시간 필터, 일괄 선택/Shift+클릭, 라이트박스/연주 모드, AJAX
+│       └── js/app.js                 # 실시간 필터, 일괄 선택/Shift+클릭, PDF.js 뷰어, 라이트박스/연주 모드, AJAX
 └── blog/                             # 기존 Django 블로그 앱 (/blog/ 경로로 충돌 없이 유지)
 ```
 
@@ -134,7 +137,7 @@ erDiagram
 
 - **`SheetMusic` 파일 판별 메서드 (`playlist/models.py`):**
   - `extension` / `filename` 프로퍼티로 파일 확장자·이름을 추출합니다.
-  - `is_pdf()`: `.pdf` 여부 반환 → 템플릿에서 동일 출처 `<iframe>` 인라인 PDF 뷰어 렌더링.
+  - `is_pdf()`: `.pdf` 여부 반환 → 템플릿에서 PDF.js 커스텀 뷰어(가로 1쪽/2쪽 펼침/세로 스크롤, 실패 시 동일 출처 `<iframe>` 폴백) 렌더링.
   - `is_image()`: `.png`, `.jpg`, `.jpeg`, `.webp` 여부 반환 → 템플릿에서 고해상도 미리보기 및 라이트박스 렌더링.
   - 업로드 시 커스텀 Validator `validate_sheet_file`(`playlist/models.py`)과 `validate_uploaded_sheet()` 헬퍼(`playlist/forms.py`)로 **확장자(대소문자 무관 `pdf`, `png`, `jpg`, `jpeg`, `webp`)** 및 **최대 파일 용량(`15MB` 이하)**을 백엔드에서 강제 검증하며, 위반 시 한국어 에러 메시지를 반환합니다.
 - **Admin 연동 (`playlist/admin.py`):** `SongAdmin`에 `SheetMusicInline(TabularInline)`이 포함되어 있어 관리자 페이지에서도 곡과 악보를 한 화면에서 관리할 수 있습니다.
@@ -204,9 +207,10 @@ erDiagram
 
 ### 7-3. 인라인 악보 뷰어, 연주 모드 및 악보 관리 (`/song/<pk>/`, `/song/<pk>/edit/`)
 - 서버가 악보 목록 JSON을 `{{ sheets_json_data|json_script:"song-sheets-data" }}`로 XSS 안전하게 템플릿에 주입합니다.
+- **연주 메모 자동 하이퍼링크:** `playlist/templatetags/playlist_extras.py`의 `linkify_memo` 필터가 `http://`, `https://`, `www.` URL을 자동 감지해 `target="_blank" rel="noopener noreferrer"` 링크(`.memo-link`, `#38BDF8`, `word-break: break-all`)로 변환하며, 끝 문장부호 분리·HTML 이스케이프·`<br>` 줄바꿈을 유지해 XSS를 방지합니다.
 - **이미지 악보:** 고해상도 미리보기 + 클릭 시 전체화면 라이트박스(확대/축소 `40%–260%`, 이전/다음 이동, 키보드 단축키 `Esc`, `←/→`, `+/-`, `0`).
-- **PDF 악보:** `X_FRAME_OPTIONS = 'SAMEORIGIN'` 설정 기반 인라인 `<iframe>` 뷰어 + 새 탭 전체화면 열기/다운로드 버튼.
-- **연주 모드 (Performance Mode):** Fullscreen API로 모든 악보(이미지+PDF)를 한 번에 넘기며 볼 수 있으며, 상단바 숨기기/보이기 토글을 지원해 태블릿 연주 환경에 최적화되어 있습니다.
+- **PDF 악보:** PDF.js CDN(`pdfjs-dist@3.11.174`) 기반 `createPdfViewer()` 커스텀 뷰어로 **가로 1쪽(기본)**, **가로 2쪽(펼침)**, **세로 스크롤** 3가지 보기 모드를 지원합니다(`localStorage` `pb_pdf_view_mode` 기억). 이전/다음 이동, 현재 페이지 표시, 확대/축소(`50%–240%`), 키보드(`←`/`→`), 터치 스와이프, 스테이지 좌/우 클릭 넘김과 CDN 로딩 실패 시 `<iframe>` 폴백, 새 탭 전체화면/다운로드 버튼을 제공합니다.
+- **연주 모드 (Performance Mode):** Fullscreen API로 모든 악보(이미지+PDF)를 한 번에 넘기며 볼 수 있으며, PDF 악보에서도 가로 1쪽/2쪽/세로 모드 전환·페이지 넘김·확대/축소가 그대로 연동됩니다. 상단바 숨기기/보이기 토글을 지원해 태블릿 연주 환경에 최적화되어 있습니다.
 - **다중 드래그 앤 드롭 업로드:** `DataTransfer` 객체로 여러 파일을 스테이징하며 파일별 악보 라벨을 업로드 전에 편집하거나 개별 제외할 수 있습니다. 클라이언트에서도 비허용 확장자 및 `15MB` 초과 파일을 즉시 차단·안내하며, 백엔드 `validate_sheet_file`로 이중 검증합니다.
 - **등록 악보 일괄 관리 (`[data-sheet-manager]`):** 곡 상세와 수정 페이지 모두에서 `악보 전체 선택` 체크박스, 선택 개수 표시, `선택 삭제` 버튼으로 여러 악보를 한 번에 삭제할 수 있습니다.
 
@@ -271,7 +275,7 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 8개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 11개 항목을 검증합니다.
 1. `seed_songs` 151곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -280,6 +284,9 @@ python manage.py test playlist -v 2
 6. 전체 선택/반전 UI 노출 및 악보 일괄 삭제(`sheet_bulk_delete`) 검증
 7. 기본 `/admin/` `404` 차단 및 숨긴 `settings.ADMIN_URL` 접근 확인
 8. `validate_sheet_file` 대소문자 확장자·비허용 확장자·`15MB` 초과 파일 차단 및 업로드 뷰 한국어 에러 응답 검증
+9. 다중 카테고리(`Piano`/`Band`/`Vocal`) 중복 선택, 배지 렌더링, 빈 선택 검증 및 일괄 변경 JSON 응답
+10. `linkify_memo` 필터 URL 자동 하이퍼링크(`http://`, `https://`, `www.`, 끝 문장부호 분리, `<br>`) 및 XSS 이스케이프 검증
+11. 곡 상세 페이지 메모 하이퍼링크, PDF.js CDN·보기 모드 토글(`single`/`spread`/`vertical`) 및 연주 모드 연동 마크업 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

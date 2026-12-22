@@ -1,6 +1,13 @@
 {% extends "playlist/base.html" %}
+{% load playlist_extras %}
 
 {% block title %}{{ song.title }} — {{ song.artist }} | Piano/Band Playlist{% endblock %}
+
+{% block extra_head %}
+{% if pdf_sheets %}
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+{% endif %}
+{% endblock %}
 
 {% block content %}
 <!-- Top Breadcrumb & Prev/Next Song Nav -->
@@ -133,7 +140,7 @@
             연주 메모 &amp; 합주 노트
         </div>
         {% if song.memo %}
-        <p class="memo-content">{{ song.memo }}</p>
+        <div class="memo-content">{{ song.memo|linkify_memo }}</div>
         {% elif user.is_authenticated %}
         <p class="memo-empty">아직 작성된 연주 메모가 없습니다. '수정' 버튼을 눌러 코드 진행이나 합주 포인트를 기록해 보세요.</p>
         {% else %}
@@ -216,12 +223,42 @@
                     <span class="sheet-zoom-hint">클릭하여 확대 보기</span>
                 </div>
                 {% elif sheet.is_pdf %}
-                <div class="sheet-pdf-stage">
-                    <iframe
-                        src="{{ sheet.file.url }}#toolbar=1&view=FitH"
-                        class="sheet-pdf-iframe"
-                        title="{{ song.title }} - {{ sheet.label }} PDF 뷰어"
-                    ></iframe>
+                <div
+                    class="pdf-viewer-shell"
+                    data-pdf-viewer
+                    data-pdf-url="{{ sheet.file.url }}"
+                    data-pdf-title="{{ song.title }} - {{ sheet.label }}"
+                    data-sheet-index="{{ forloop.counter0 }}"
+                    data-sheet-id="{{ sheet.pk }}"
+                >
+                    <div class="pdf-toolbar" role="toolbar" aria-label="PDF 악보 뷰어 컨트롤">
+                        <div class="pdf-mode-group" role="group" aria-label="보기 모드 전환">
+                            <button type="button" class="pdf-mode-btn active" data-pdf-mode="single" title="가로 1쪽씩 넘겨 보기">가로 1쪽</button>
+                            <button type="button" class="pdf-mode-btn" data-pdf-mode="spread" title="2페이지 펼침 보기">가로 2쪽</button>
+                            <button type="button" class="pdf-mode-btn" data-pdf-mode="vertical" title="세로 스크롤로 연속 보기">세로 스크롤</button>
+                        </div>
+
+                        <div class="pdf-nav-group">
+                            <button type="button" class="btn btn-secondary btn-sm" data-pdf-prev aria-label="이전 페이지">&lsaquo; 이전</button>
+                            <span class="pdf-page-info" data-pdf-page-info>- / -</span>
+                            <button type="button" class="btn btn-secondary btn-sm" data-pdf-next aria-label="다음 페이지">다음 &rsaquo;</button>
+                        </div>
+
+                        <div class="pdf-zoom-group">
+                            <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom-out title="축소">-</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom-reset title="배율 초기화">
+                                <span data-pdf-zoom-display>100%</span>
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-pdf-zoom-in title="확대">+</button>
+                        </div>
+                    </div>
+
+                    <div class="pdf-stage-wrap" data-pdf-stage-wrap>
+                        <div class="pdf-status" data-pdf-status>PDF 악보를 불러오는 중입니다...</div>
+                        <div class="pdf-pages-viewport mode-single" data-pdf-viewport></div>
+                        <button type="button" class="pdf-stage-nav prev" data-pdf-stage-prev aria-label="이전 페이지">&lsaquo;</button>
+                        <button type="button" class="pdf-stage-nav next" data-pdf-stage-next aria-label="다음 페이지">&rsaquo;</button>
+                    </div>
                 </div>
                 {% else %}
                 <div style="padding: 24px; text-align: center;">
@@ -387,11 +424,18 @@
                 <option value="{{ forloop.counter0 }}">#{{ sheet.order }} {{ sheet.label }}</option>
                 {% endfor %}
             </select>
+            <div class="pdf-mode-group perf-pdf-mode-group" id="perf-pdf-mode-group" role="group" aria-label="연주 모드 PDF 보기 방식" style="display: none;">
+                <button type="button" class="pdf-mode-btn active" data-perf-pdf-mode="single">가로 1쪽</button>
+                <button type="button" class="pdf-mode-btn" data-perf-pdf-mode="spread">가로 2쪽</button>
+                <button type="button" class="pdf-mode-btn" data-perf-pdf-mode="vertical">세로</button>
+            </div>
+            <span class="badge badge-meta" id="perf-pdf-page-info" style="display: none;">- / -</span>
             <span id="perf-zoom-group" style="display: inline-flex; gap: 6px;">
                 <button type="button" id="perf-zoom-out" class="btn btn-secondary btn-sm">-</button>
                 <button type="button" id="perf-zoom-reset" class="btn btn-secondary btn-sm"><span id="perf-zoom-display">100%</span></button>
                 <button type="button" id="perf-zoom-in" class="btn btn-secondary btn-sm">+</button>
             </span>
+            <a href="#" target="_blank" rel="noopener noreferrer" id="perf-open-tab" class="btn btn-secondary btn-sm" style="display: none;">새 탭</a>
             <button type="button" id="perf-toggle-hud" class="btn btn-secondary btn-sm">상단바 숨기기</button>
             <button type="button" id="perf-close" class="btn btn-danger btn-sm">종료 (Esc)</button>
         </div>
