@@ -3196,7 +3196,10 @@ button, input, select, textarea {
     color: var(--text-primary);
 }
 
-[data-theme="light"] .filter-chip.active {
+[data-theme="light"] .filter-chip.active,
+[data-theme="light"] .filter-chip.active:hover {
+    background: var(--accent-gradient);
+    border-color: transparent;
     color: #FFFFFF;
 }
 
@@ -3379,6 +3382,12 @@ button, input, select, textarea {
     background: rgba(255, 255, 255, 0.6);
 }
 
+[data-theme="light"] .pdf-mode-btn.active,
+[data-theme="light"] .pdf-mode-btn.active:hover {
+    background: var(--accent-gradient);
+    color: #FFFFFF;
+}
+
 [data-theme="light"] .pdf-page-info {
     background: rgba(15, 23, 42, 0.08);
     color: var(--text-primary);
@@ -3399,7 +3408,10 @@ button, input, select, textarea {
     color: var(--text-primary);
 }
 
-[data-theme="light"] .overlay-pos-btn.active {
+[data-theme="light"] .overlay-pos-btn.active,
+[data-theme="light"] .overlay-pos-btn.active:hover {
+    background: var(--accent-gradient);
+    border-color: transparent;
     color: #FFFFFF;
 }
 
