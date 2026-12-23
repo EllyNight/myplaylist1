@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OBS 신청곡 오버레이 | Piano/Band Playlist</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            background: transparent !important;
+            overflow: hidden;
+            font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #FFFFFF;
+        }
+        .overlay-wrap {
+            width: 100%;
+            max-width: 440px;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .overlay-heading {
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #BAE6FD;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+        }
+        .now-playing {
+            padding: 12px 15px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.86), rgba(14, 165, 233, 0.82));
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
+        }
+        .np-badge {
+            font-size: 0.7rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            color: #FEF08A;
+            margin-bottom: 3px;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+        }
+        .np-title {
+            font-size: 1.08rem;
+            font-weight: 800;
+            line-height: 1.3;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.78);
+        }
+        .np-meta {
+            margin-top: 3px;
+            font-size: 0.78rem;
+            color: rgba(255, 255, 255, 0.92);
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.78);
+        }
+        .queue-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .queue-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 9px 12px;
+            border-radius: 10px;
+            background: rgba(11, 14, 20, 0.68);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+        }
+        .q-idx {
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: #38BDF8;
+            min-width: 18px;
+            text-align: center;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+        }
+        .q-body {
+            min-width: 0;
+            flex: 1;
+        }
+        .q-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+        }
+        .q-req {
+            font-size: 0.73rem;
+            color: #D1D5DB;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+        }
+        .empty-hint {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.82);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay-wrap" id="overlay-root">
+        <div class="overlay-heading">REQUEST QUEUE</div>
+        <div id="overlay-playing"></div>
+        <div class="queue-list" id="overlay-waiting"></div>
+    </div>
+
+    <script>
+    (function () {
+        const QUEUE_URL = '{% url "playlist:api_requests_queue" %}';
+        const playingEl = document.getElementById('overlay-playing');
+        const waitingEl = document.getElementById('overlay-waiting');
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        async function refreshQueue() {
+            try {
+                const resp = await fetch(QUEUE_URL, { cache: 'no-store' });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const playing = Array.isArray(data.playing) ? data.playing : [];
+                const waiting = Array.isArray(data.waiting) ? data.waiting.slice(0, 5) : [];
+
+                if (playing.length > 0) {
+                    const p = playing[0];
+                    const titleText = p.artist ? `${p.song_title} — ${p.artist}` : p.song_title;
+                    playingEl.innerHTML =
+                        `<div class="now-playing">` +
+                        `<div class="np-badge">NOW PLAYING</div>` +
+                        `<div class="np-title">${escapeHtml(titleText)}</div>` +
+                        `<div class="np-meta">신청: ${escapeHtml(p.requester)}${p.message ? ' · ' + escapeHtml(p.message) : ''}</div>` +
+                        `</div>`;
+                } else {
+                    playingEl.innerHTML = '';
+                }
+
+                if (waiting.length > 0) {
+                    waitingEl.innerHTML = waiting.map((item, idx) => {
+                        const titleText = item.artist ? `${item.song_title} — ${item.artist}` : item.song_title;
+                        return (
+                            `<div class="queue-item">` +
+                            `<span class="q-idx">${idx + 1}</span>` +
+                            `<div class="q-body">` +
+                            `<div class="q-title">${escapeHtml(titleText)}</div>` +
+                            `<div class="q-req">${escapeHtml(item.requester)}</div>` +
+                            `</div></div>`
+                        );
+                    }).join('');
+                } else if (!playing.length) {
+                    waitingEl.innerHTML = '<div class="empty-hint">대기 중인 신청곡이 없습니다</div>';
+                } else {
+                    waitingEl.innerHTML = '';
+                }
+            } catch (e) {
+                // ignore transient network errors on overlay
+            }
+        }
+
+        refreshQueue();
+        setInterval(refreshQueue, 5000);
+    })();
+    </script>
+</body>
+</html>

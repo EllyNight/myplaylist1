@@ -4,7 +4,7 @@
 
 {% block content %}
 <!-- Top Summary Stats Bar -->
-<section class="stats-grid" aria-label="플레이리스트 요약 통계">
+<section class="stats-grid {% if not can_view_sheets %}stats-grid-3{% endif %}" aria-label="플레이리스트 요약 통계">
     <button type="button" class="stat-card stat-total" data-stat-shortcut="all" title="전체 곡 보기">
         <div>
             <div class="stat-label">전체 곡 수</div>
@@ -19,6 +19,7 @@
         </div>
     </button>
 
+    {% if can_view_sheets %}
     <button type="button" class="stat-card stat-sheets" data-stat-shortcut="sheets" title="악보 보유 곡만 보기">
         <div>
             <div class="stat-label">악보 보유 곡</div>
@@ -33,6 +34,7 @@
             </svg>
         </div>
     </button>
+    {% endif %}
 
     <button type="button" class="stat-card stat-ready" data-stat-shortcut="ready" title="완곡 가능 곡만 보기">
         <div>
@@ -131,6 +133,7 @@
             <span class="chip-divider" aria-hidden="true"></span>
 
             <!-- Special toggle chips -->
+            {% if can_view_sheets %}
             <button type="button" class="filter-chip chip-emerald" data-filter-toggle="hasSheets">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -138,6 +141,7 @@
                 </svg>
                 악보 있음
             </button>
+            {% endif %}
             <button type="button" class="filter-chip chip-amber" data-filter-toggle="setlistOnly">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                     <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
@@ -158,7 +162,7 @@
         </div>
     </div>
 
-    {% if user.is_authenticated %}
+    {% if user.is_staff or user.is_superuser %}
     <div class="bulk-select-bar" id="bulk-select-bar">
         <div class="bulk-select-left">
             <label class="bulk-select-all-label" for="select-all-visible">
@@ -179,12 +183,12 @@
 <!-- Song List / Card Grid Container -->
 <section
     id="songs-container"
-    class="songs-container view-list {% if user.is_authenticated %}is-admin-mode{% endif %}"
+    class="songs-container view-list {% if user.is_staff or user.is_superuser %}is-admin-mode{% endif %}"
     data-init-q="{{ initial_filters.q }}"
     data-init-genre="{{ initial_filters.genre }}"
     data-init-category="{{ initial_filters.category }}"
     data-init-status="{{ initial_filters.status }}"
-    data-init-has-sheets="{% if initial_filters.has_sheets %}1{% else %}0{% endif %}"
+    {% if can_view_sheets %}data-init-has-sheets="{% if initial_filters.has_sheets %}1{% else %}0{% endif %}"{% endif %}
     data-init-setlist="{% if initial_filters.setlist %}1{% else %}0{% endif %}"
     data-init-sort="{{ initial_filters.sort }}"
     data-server-filtered="{% if server_filtered %}1{% else %}0{% endif %}"
@@ -200,12 +204,12 @@
         data-category-parts="{{ song.category_parts_csv }}"
         data-genre="{{ song.genre }}"
         data-status="{{ song.status }}"
-        data-sheets="{{ song.sheet_count }}"
+        {% if can_view_sheets %}data-sheets="{{ song.sheet_count }}"{% endif %}
         data-setlist="{% if song.is_setlist %}1{% else %}0{% endif %}"
         data-ai-scanned="{% if song.is_ai_scanned %}1{% else %}0{% endif %}"
         data-updated="{{ song.updated_at|date:'U' }}"
     >
-        {% if user.is_authenticated %}
+        {% if user.is_staff or user.is_superuser %}
         <div class="song-check-wrap">
             <input
                 type="checkbox"
@@ -217,7 +221,7 @@
         {% endif %}
 
         <div class="song-star-wrap">
-            {% if user.is_authenticated %}
+            {% if user.is_staff or user.is_superuser %}
             <button
                 type="button"
                 class="star-btn {% if song.is_setlist %}active{% endif %}"
@@ -259,7 +263,7 @@
             </span>
             <span class="badge {% if song.genre %}badge-genre-{{ song.genre }}{% else %}badge-genre-empty{% endif %}" data-badge-genre>{% if song.genre %}{{ song.get_genre_display }}{% endif %}</span>
             <span class="badge badge-status-{{ song.status }}" data-badge-status>{{ song.get_status_display }}</span>
-            {% if song.sheet_count > 0 %}
+            {% if can_view_sheets and song.sheet_count > 0 %}
             <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -279,7 +283,7 @@
             {% endif %}
         </div>
 
-        {% if user.is_authenticated %}
+        {% if user.is_staff or user.is_superuser %}
         <a href="{% url 'playlist:song_edit' song.pk %}" class="song-edit-link" title="곡 수정" aria-label="{{ song.title }} 수정">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
@@ -302,7 +306,7 @@
     <button type="button" id="reset-filters-btn" class="btn btn-secondary">필터 초기화</button>
 </div>
 
-{% if user.is_authenticated %}
+{% if user.is_staff or user.is_superuser %}
 <!-- Floating Bulk Action Bar (Admin Only) -->
 <aside
     id="bulk-action-bar"

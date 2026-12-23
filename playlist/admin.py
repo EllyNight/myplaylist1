@@ -1,6 +1,10 @@
 from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import SheetMusic, Song
+from .models import SheetMusic, Song, SongRequest, UserProfile
+
+User = get_user_model()
 
 
 class SheetMusicInline(admin.TabularInline):
@@ -45,3 +49,47 @@ class SheetMusicAdmin(admin.ModelAdmin):
     list_filter = ('uploaded_at',)
     search_fields = ('song__title', 'song__artist', 'label')
     ordering = ('song__number', 'order', 'uploaded_at')
+
+
+class UserProfileInline(admin.StackedInline):
+    model = UserProfile
+    can_delete = False
+    verbose_name = '악보 열람 권한'
+    verbose_name_plural = '악보 열람 권한'
+    fields = ('is_sheet_approved',)
+
+
+try:
+    admin.site.unregister(User)
+except admin.sites.NotRegistered:
+    pass
+
+
+@admin.register(User)
+class CustomUserAdmin(BaseUserAdmin):
+    inlines = [UserProfileInline]
+    list_display = (*BaseUserAdmin.list_display, 'is_sheet_approved_display')
+
+    @admin.display(boolean=True, description='악보 열람 승인')
+    def is_sheet_approved_display(self, obj):
+        if obj.is_superuser or obj.is_staff:
+            return True
+        profile = getattr(obj, 'profile', None)
+        return bool(profile and profile.is_sheet_approved)
+
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'is_sheet_approved')
+    list_editable = ('is_sheet_approved',)
+    list_filter = ('is_sheet_approved',)
+    search_fields = ('user__username', 'user__email')
+
+
+@admin.register(SongRequest)
+class SongRequestAdmin(admin.ModelAdmin):
+    list_display = ('song_title', 'song', 'requester', 'message', 'status', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('song_title', 'requester', 'message', 'song__title', 'song__artist')
+    list_editable = ('status',)
+    ordering = ('-created_at', '-id')

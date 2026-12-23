@@ -1,7 +1,10 @@
 import os
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 from django.urls import reverse
 
 
@@ -228,3 +231,67 @@ class SheetMusic(models.Model):
 
     def is_image(self):
         return self.extension in IMAGE_SHEET_EXTENSIONS
+
+
+class UserProfile(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='profile',
+        verbose_name='사용자',
+    )
+    is_sheet_approved = models.BooleanField(
+        default=False,
+        verbose_name='악보 열람 승인',
+        help_text='체크하면 일반 사용자도 악보 뷰어 및 파일에 접근할 수 있습니다. (스태프/슈퍼유저는 항상 허용)',
+    )
+
+    class Meta:
+        verbose_name = '사용자 프로필'
+        verbose_name_plural = '사용자 프로필 목록'
+
+    def __str__(self):
+        status = '승인' if self.is_sheet_approved else '미승인'
+        return f'{self.user.username} ({status})'
+
+
+@receiver(post_save, sender=settings.AUTH_USER_MODEL)
+def ensure_user_profile(sender, instance, created, **kwargs):
+    if created:
+        UserProfile.objects.get_or_create(user=instance)
+
+
+class SongRequest(models.Model):
+    class Status(models.TextChoices):
+        WAITING = 'WAITING', '대기중'
+        PLAYING = 'PLAYING', '연주중'
+        DONE = 'DONE', '완료'
+        SKIPPED = 'SKIPPED', '패스'
+
+    song = models.ForeignKey(
+        Song,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='requests',
+        verbose_name='연결된 곡',
+    )
+    song_title = models.CharField(max_length=200, verbose_name='신청곡 제목')
+    requester = models.CharField(max_length=100, verbose_name='신청자')
+    message = models.CharField(max_length=200, blank=True, verbose_name='신청 메모')
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.WAITING,
+        verbose_name='상태',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='신청 시각')
+
+    class Meta:
+        ordering = ['created_at', 'id']
+        verbose_name = '신청곡'
+        verbose_name_plural = '신청곡 목록'
+
+    def __str__(self):
+        title = self.song.title if self.song else self.song_title
+        return f'[{self.get_status_display()}] {title} — {self.requester}'

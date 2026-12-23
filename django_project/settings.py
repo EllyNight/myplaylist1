@@ -27,6 +27,9 @@ GEMINI_API_KEY = (
 ).strip()
 GEMINI_MODEL = (os.environ.get('GEMINI_MODEL') or 'gemini-helium').strip()
 
+# 방송용 신청곡 API 인증 키 (X-API-Key 헤더)
+STREAM_API_KEY = (os.environ.get('STREAM_API_KEY') or '').strip()
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -96,6 +99,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'playlist.context_processors.sheet_permissions',
             ],
         },
     },

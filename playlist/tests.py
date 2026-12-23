@@ -72,11 +72,29 @@ class PlaylistAppTests(TestCase):
 
         detail_resp = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertContains(detail_resp, '인라인 악보 뷰어')
         self.assertContains(detail_resp, '셋리스트 선정됨')
+        # Anonymous users must NOT see any sheet traces in DOM / HTML source
+        self.assertNotContains(detail_resp, '악보')
+        self.assertNotContains(detail_resp, 'sheet-viewer-section')
         self.assertNotContains(detail_resp, 'sheet-upload-section')
+        self.assertNotContains(detail_resp, 'song-sheets-data')
+        self.assertNotContains(detail_resp, '/sheets/')
+        self.assertNotContains(detail_resp, 'score.png')
+        self.assertNotContains(detail_resp, '연주 모드')
         self.assertNotContains(detail_resp, 'open-delete-song-modal')
         self.assertNotContains(detail_resp, 'data-toggle-setlist')
+
+        # Main list also hides all sheet traces from anonymous users
+        self.assertNotContains(list_resp, '악보 보유 곡')
+        self.assertNotContains(list_resp, '악보 있음')
+        self.assertNotContains(list_resp, 'data-sheets=')
+        self.assertNotContains(list_resp, 'badge-sheet')
+
+        # Direct protected sheet file URL returns 404 (stealth) for anonymous users
+        self.assertEqual(
+            self.client.get(reverse('playlist:sheet_file', args=[sheet.pk])).status_code,
+            404,
+        )
 
         # Direct edit URLs redirect to /login/
         for url in [
@@ -560,7 +578,7 @@ class PlaylistAppTests(TestCase):
         resp = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
         self.assertEqual(resp.status_code, 200)
 
-        # Auto-linked memo + linebreaks + XSS escape
+        # Auto-linked memo + linebreaks + XSS escape (visible to everyone)
         self.assertContains(
             resp,
             '<a href="https://youtu.be/test123" target="_blank" rel="noopener noreferrer" class="memo-link">https://youtu.be/test123</a>',
@@ -573,15 +591,21 @@ class PlaylistAppTests(TestCase):
         self.assertNotContains(resp, '<b>굵게아님</b>')
         self.assertContains(resp, '&lt;b&gt;굵게아님&lt;/b&gt;')
 
-        # PDF.js CDN & custom viewer controls
-        self.assertContains(resp, 'pdfjs-dist@3.11.174/build/pdf.min.js')
-        self.assertContains(resp, 'data-pdf-viewer')
-        self.assertContains(resp, 'data-pdf-mode="single"')
-        self.assertContains(resp, 'data-pdf-mode="spread"')
-        self.assertContains(resp, 'data-pdf-mode="vertical"')
-        self.assertContains(resp, 'perf-pdf-mode-group')
-        self.assertContains(resp, '새 탭 전체화면')
-        self.assertContains(resp, '다운로드')
+        # Anonymous cannot see PDF viewer markup
+        self.assertNotContains(resp, 'data-pdf-viewer')
+        self.assertNotContains(resp, 'pdfjs-dist@3.11.174/build/pdf.min.js')
+
+        # Approved user / admin sees PDF.js CDN & custom viewer controls
+        self.client.force_login(self.admin_user)
+        resp_auth = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertContains(resp_auth, 'pdfjs-dist@3.11.174/build/pdf.min.js')
+        self.assertContains(resp_auth, 'data-pdf-viewer')
+        self.assertContains(resp_auth, 'data-pdf-mode="single"')
+        self.assertContains(resp_auth, 'data-pdf-mode="spread"')
+        self.assertContains(resp_auth, 'data-pdf-mode="vertical"')
+        self.assertContains(resp_auth, 'perf-pdf-mode-group')
+        self.assertContains(resp_auth, '새 탭 전체화면')
+        self.assertContains(resp_auth, '다운로드')
 
     def _make_sample_pdf_bytes(self, num_pages=2):
         from pypdf import PdfWriter
@@ -833,3 +857,138 @@ class PlaylistAppTests(TestCase):
         self.assertIn('미분류', bulk_clear.json()['message'])
         s_unset.refresh_from_db()
         self.assertEqual(s_unset.genre, '')
+
+    def test_sheet_approval_stealth_and_protected_streaming(self):
+        song = Song.objects.create(number=700, title='비공개 테스트 곡', artist='테스터')
+        sheet = SheetMusic.objects.create(
+            song=song,
+            label='시크릿 파일',
+            file=SimpleUploadedFile('top_secret_score.pdf', b'%PDF-1.4 secret', content_type='application/pdf'),
+        )
+        file_url = reverse('playlist:sheet_file', args=[sheet.pk])
+
+        # Unapproved regular user cannot see sheets and receives 404 on file URL
+        viewer = User.objects.create_user(username='viewer', password='viewer-password-123')
+        self.client.force_login(viewer)
+        resp_unapproved = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertEqual(resp_unapproved.status_code, 200)
+        self.assertNotContains(resp_unapproved, '악보')
+        self.assertNotContains(resp_unapproved, 'top_secret_score.pdf')
+        self.assertNotContains(resp_unapproved, '/sheets/')
+        self.assertEqual(self.client.get(file_url).status_code, 404)
+
+        # Approved regular user can view & stream sheets, but CANNOT see admin edit controls
+        viewer.profile.is_sheet_approved = True
+        viewer.profile.save(update_fields=['is_sheet_approved'])
+        resp_approved = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
+        self.assertEqual(resp_approved.status_code, 200)
+        self.assertContains(resp_approved, '인라인 악보 뷰어')
+        self.assertContains(resp_approved, file_url)
+        self.assertNotContains(resp_approved, 'sheet-upload-section')
+        self.assertNotContains(resp_approved, 'ai-scan-sheet-btn')
+
+        stream_resp = self.client.get(file_url)
+        self.assertEqual(stream_resp.status_code, 200)
+        self.assertEqual(b''.join(stream_resp.streaming_content), b'%PDF-1.4 secret')
+        self.assertEqual(stream_resp['Cache-Control'], 'private, no-store')
+        stream_resp.close()
+
+        # Approved non-staff user is still blocked from editing APIs
+        self.assertEqual(self.client.post(reverse('playlist:toggle_setlist', args=[song.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse('playlist:song_create')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('playlist:request_manage')).status_code, 403)
+
+        # Superuser always has access
+        self.client.force_login(self.admin_user)
+        admin_stream = self.client.get(file_url)
+        self.assertEqual(admin_stream.status_code, 200)
+        admin_stream.close()
+
+    @override_settings(STREAM_API_KEY='test-stream-secret-key-999')
+    def test_stream_song_request_apis_dashboard_and_overlay(self):
+        song = Song.objects.create(
+            number=801,
+            title='사건의 지평선',
+            artist='윤하',
+            song_key='Db',
+            bpm=108,
+            genre=Song.Genre.KPOP,
+        )
+        SheetMusic.objects.create(
+            song=song,
+            label='비밀',
+            file=SimpleUploadedFile('hidden.pdf', b'%PDF-1.4', content_type='application/pdf'),
+        )
+
+        # Public search returns top 10 without ANY sheet info
+        search_resp = self.client.get(reverse('playlist:api_songs_search'), {'q': '지평선'})
+        self.assertEqual(search_resp.status_code, 200)
+        sdata = search_resp.json()
+        self.assertEqual(sdata['count'], 1)
+        item = sdata['songs'][0]
+        self.assertEqual(set(item.keys()), {'id', 'title', 'artist', 'key', 'bpm', 'genre'})
+        self.assertEqual(item['title'], '사건의 지평선')
+        self.assertEqual(item['bpm'], 108)
+
+        # Write API blocked without X-API-Key or admin session
+        add_url = reverse('playlist:api_requests_add')
+        unauth = self.client.post(
+            add_url,
+            data=json.dumps({'requester': '시청자A', 'query': '사건의 지평선'}),
+            content_type='application/json',
+        )
+        self.assertEqual(unauth.status_code, 403)
+
+        # Add matched song with X-API-Key
+        r_add1 = self.client.post(
+            add_url,
+            data=json.dumps({'requester': '시청자A', 'query': '사건의 지평선', 'message': '잘 부탁해요'}),
+            content_type='application/json',
+            HTTP_X_API_KEY='test-stream-secret-key-999',
+        )
+        self.assertEqual(r_add1.status_code, 201)
+        req1 = r_add1.json()['request']
+        self.assertEqual(req1['song_id'], song.pk)
+        self.assertEqual(req1['status'], 'WAITING')
+
+        # Add free-text unmatched request
+        r_add2 = self.client.post(
+            add_url,
+            data=json.dumps({'requester': '시청자B', 'query': '자유 신청곡 XYZ'}),
+            content_type='application/json',
+            HTTP_X_API_KEY='test-stream-secret-key-999',
+        )
+        self.assertEqual(r_add2.status_code, 201)
+        req2 = r_add2.json()['request']
+        self.assertIsNone(req2['song_id'])
+        self.assertEqual(req2['song_title'], '자유 신청곡 XYZ')
+
+        # Change req2 to PLAYING -> appears first in queue
+        status_url = reverse('playlist:api_request_status', args=[req2['id']])
+        r_status = self.client.post(
+            status_url,
+            data=json.dumps({'status': 'PLAYING'}),
+            content_type='application/json',
+            HTTP_X_API_KEY='test-stream-secret-key-999',
+        )
+        self.assertEqual(r_status.status_code, 200)
+        self.assertEqual(r_status.json()['request']['status'], 'PLAYING')
+
+        queue_resp = self.client.get(reverse('playlist:api_requests_queue'))
+        self.assertEqual(queue_resp.status_code, 200)
+        qdata = queue_resp.json()
+        self.assertEqual(qdata['playing'][0]['id'], req2['id'])
+        self.assertEqual(qdata['waiting'][0]['id'], req1['id'])
+
+        # Overlay page is public & transparent
+        overlay_resp = self.client.get(reverse('playlist:request_overlay'))
+        self.assertEqual(overlay_resp.status_code, 200)
+        self.assertContains(overlay_resp, 'background: transparent')
+
+        # Manage dashboard requires login; works for admin
+        self.assertEqual(self.client.get(reverse('playlist:request_manage')).status_code, 302)
+        self.client.force_login(self.admin_user)
+        manage_resp = self.client.get(reverse('playlist:request_manage'))
+        self.assertEqual(manage_resp.status_code, 200)
+        self.assertContains(manage_resp, '사건의 지평선')
+        self.assertContains(manage_resp, '자유 신청곡 XYZ')

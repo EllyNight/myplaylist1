@@ -1,18 +1,51 @@
 from functools import wraps
+import hmac
 import json
+import mimetypes
 import os
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, F, Max, Q
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .forms import SongForm, validate_uploaded_sheet
-from .models import ALLOWED_SHEET_EXTENSIONS, SheetMusic, Song
+from .models import ALLOWED_SHEET_EXTENSIONS, SheetMusic, Song, SongRequest
 from .services.sheet_scanner import SheetScanError, get_gemini_api_key, scan_song_sheet
+from .utils import can_view_sheets
+
+
+_STREAM_KEY_PLACEHOLDERS = {
+    '',
+    '여기에_방송_API_키_입력',
+    'replace-with-a-long-random-stream-api-key',
+}
+
+
+def _is_admin_user(user):
+    return bool(user and user.is_authenticated and (user.is_staff or user.is_superuser))
+
+
+def _is_stream_api_authorized(request):
+    if _is_admin_user(request.user):
+        return True
+    configured_key = (
+        getattr(settings, 'STREAM_API_KEY', '')
+        or os.environ.get('STREAM_API_KEY')
+        or ''
+    ).strip()
+    if configured_key in _STREAM_KEY_PLACEHOLDERS:
+        return False
+    provided_key = (request.headers.get('X-API-Key') or '').strip()
+    if not provided_key:
+        return False
+    return hmac.compare_digest(provided_key, configured_key)
 
 
 def _is_ajax(request):
@@ -22,23 +55,44 @@ def _is_ajax(request):
     )
 
 
-def ajax_or_login_required(view_func):
-    """Return 403 JSON for unauthenticated AJAX requests; redirect via @login_required otherwise."""
+def admin_login_required(view_func):
+    """로그인하지 않았으면 로그인 페이지로 이동, 일반(비관리자) 계정이면 403 반환."""
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
-        if not request.user.is_authenticated and _is_ajax(request):
-            return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
-        return login_required(view_func)(request, *args, **kwargs)
+        if not request.user.is_authenticated:
+            return login_required(view_func)(request, *args, **kwargs)
+        if not _is_admin_user(request.user):
+            return JsonResponse({'ok': False, 'error': '관리자 권한이 필요합니다.'}, status=403) if _is_ajax(request) else render(
+                request, 'playlist/login.html', {'next': request.get_full_path()}, status=403
+            )
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped
+
+
+def ajax_or_login_required(view_func):
+    """Return 403 JSON for unauthenticated/non-admin AJAX requests; redirect via @login_required otherwise."""
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            if _is_ajax(request):
+                return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
+            return login_required(view_func)(request, *args, **kwargs)
+        if not _is_admin_user(request.user):
+            return JsonResponse({'ok': False, 'error': '관리자 권한이 필요합니다.'}, status=403)
+        return view_func(request, *args, **kwargs)
 
     return _wrapped
 
 
 def api_login_required(view_func):
-    """Always return 403 JSON when unauthenticated (for pure AJAX/Fetch endpoints)."""
+    """Always return 403 JSON when unauthenticated or non-admin (for pure AJAX/Fetch endpoints)."""
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
         if not request.user.is_authenticated:
             return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
+        if not _is_admin_user(request.user):
+            return JsonResponse({'ok': False, 'error': '관리자 권한이 필요합니다.'}, status=403)
         return view_func(request, *args, **kwargs)
 
     return _wrapped
@@ -85,7 +139,7 @@ def _serialize_sheet(sheet):
         'id': sheet.pk,
         'label': sheet.label,
         'order': sheet.order,
-        'url': sheet.file.url if sheet.file else '',
+        'url': reverse('playlist:sheet_file', kwargs={'sheet_id': sheet.pk}),
         'filename': sheet.filename,
         'is_pdf': sheet.is_pdf(),
         'is_image': sheet.is_image(),
@@ -93,13 +147,43 @@ def _serialize_sheet(sheet):
     }
 
 
-def _get_playlist_stats():
+def _serialize_song_public(song):
+    """외부 방송 검색 API용 곡 직렬화 (악보 관련 정보 절대 포함 금지)."""
     return {
+        'id': song.pk,
+        'title': song.title,
+        'artist': song.artist,
+        'key': song.song_key or '',
+        'bpm': song.bpm,
+        'genre': song.genre or '',
+    }
+
+
+def _serialize_song_request(req):
+    return {
+        'id': req.pk,
+        'song_id': req.song_id,
+        'song_title': req.song.title if req.song else req.song_title,
+        'artist': req.song.artist if req.song else '',
+        'requester': req.requester,
+        'message': req.message,
+        'status': req.status,
+        'status_display': req.get_status_display(),
+        'created_at': timezone.localtime(req.created_at).strftime('%Y-%m-%d %H:%M:%S'),
+    }
+
+
+def _get_playlist_stats(include_sheets=False):
+    stats = {
         'total': Song.objects.count(),
-        'with_sheets': Song.objects.annotate(sc=Count('sheets')).filter(sc__gt=0).count(),
         'ready': Song.objects.filter(status=Song.Status.READY).count(),
         'setlist': Song.objects.filter(is_setlist=True).count(),
     }
+    if include_sheets:
+        stats['with_sheets'] = (
+            Song.objects.annotate(sc=Count('sheets')).filter(sc__gt=0).count()
+        )
+    return stats
 
 
 # ---------------------------------------------------------------------------
@@ -107,13 +191,14 @@ def _get_playlist_stats():
 # ---------------------------------------------------------------------------
 
 def song_list(request):
-    songs = Song.objects.annotate(sheet_count=Count('sheets'))
+    allow_sheets = can_view_sheets(request.user)
+    songs = Song.objects.annotate(sheet_count=Count('sheets')) if allow_sheets else Song.objects.all()
 
     q = request.GET.get('q', '').strip()
     genre = request.GET.get('genre', 'ALL').strip().upper() or 'ALL'
     category = request.GET.get('category', 'ALL').strip().upper() or 'ALL'
     status = request.GET.get('status', 'ALL').strip().upper() or 'ALL'
-    has_sheets = request.GET.get('has_sheets', '') == '1'
+    has_sheets = allow_sheets and (request.GET.get('has_sheets', '') == '1')
     setlist = request.GET.get('setlist', '') == '1'
     sort = request.GET.get('sort', 'number').strip() or 'number'
 
@@ -160,7 +245,7 @@ def song_list(request):
 
     context = {
         'songs': songs,
-        'stats': _get_playlist_stats(),
+        'stats': _get_playlist_stats(include_sheets=allow_sheets),
         'server_filtered': has_active_filter,
         'initial_filters': {
             'q': q,
@@ -179,8 +264,13 @@ def song_list(request):
 
 
 def song_detail(request, pk):
-    song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
-    sheets = list(song.sheets.all())
+    allow_sheets = can_view_sheets(request.user)
+    if allow_sheets:
+        song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
+        sheets = list(song.sheets.all())
+    else:
+        song = get_object_or_404(Song, pk=pk)
+        sheets = []
 
     ordered_ids = list(
         Song.objects.order_by(F('number').asc(nulls_last=True), 'title', 'id')
@@ -198,22 +288,54 @@ def song_detail(request, pk):
     context = {
         'song': song,
         'sheets': sheets,
-        'sheets_json_data': [_serialize_sheet(s) for s in sheets],
-        'image_sheets': [s for s in sheets if s.is_image()],
-        'pdf_sheets': [s for s in sheets if s.is_pdf()],
+        'sheets_json_data': [_serialize_sheet(s) for s in sheets] if allow_sheets else [],
+        'image_sheets': [s for s in sheets if s.is_image()] if allow_sheets else [],
+        'pdf_sheets': [s for s in sheets if s.is_pdf()] if allow_sheets else [],
         'prev_song_id': prev_song_id,
         'next_song_id': next_song_id,
         'statuses': Song.Status.choices,
-        'allowed_extensions': ', '.join(ext.upper() for ext in ALLOWED_SHEET_EXTENSIONS),
+        'allowed_extensions': ', '.join(ext.upper() for ext in ALLOWED_SHEET_EXTENSIONS) if allow_sheets else '',
     }
     return render(request, 'playlist/song_detail.html', context)
+
+
+# ---------------------------------------------------------------------------
+# Protected Sheet File Streaming (returns 404 when unauthorized)
+# ---------------------------------------------------------------------------
+
+def sheet_file(request, sheet_id):
+    if not can_view_sheets(request.user):
+        raise Http404()
+
+    sheet = get_object_or_404(SheetMusic, pk=sheet_id)
+    if not sheet.file:
+        raise Http404()
+
+    try:
+        file_path = sheet.file.path
+    except NotImplementedError:
+        raise Http404()
+
+    if not os.path.isfile(file_path):
+        raise Http404()
+
+    content_type, _ = mimetypes.guess_type(file_path)
+    as_attachment = request.GET.get('download', '') == '1'
+    response = FileResponse(
+        open(file_path, 'rb'),
+        as_attachment=as_attachment,
+        filename=sheet.filename,
+        content_type=content_type or 'application/octet-stream',
+    )
+    response['Cache-Control'] = 'private, no-store'
+    return response
 
 
 # ---------------------------------------------------------------------------
 # Admin-Only Song CRUD Views (@login_required)
 # ---------------------------------------------------------------------------
 
-@login_required
+@admin_login_required
 def song_create(request):
     max_num = Song.objects.aggregate(m=Max('number'))['m'] or 0
     if request.method == 'POST':
@@ -251,7 +373,7 @@ def song_create(request):
     )
 
 
-@login_required
+@admin_login_required
 def song_edit(request, pk):
     song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
     if request.method == 'POST':
@@ -291,7 +413,7 @@ def song_edit(request, pk):
     )
 
 
-@login_required
+@admin_login_required
 def song_delete(request, pk):
     song = get_object_or_404(Song.objects.prefetch_related('sheets'), pk=pk)
     if request.method == 'POST':
@@ -424,7 +546,7 @@ def bulk_update_songs(request):
             'updated_count': updated_count,
             'song_ids': matched_ids,
             'applied': applied,
-            'stats': _get_playlist_stats(),
+            'stats': _get_playlist_stats(include_sheets=can_view_sheets(request.user)),
             'message': toast_msg,
         }
     )
@@ -840,3 +962,157 @@ def bulk_scan_songs(request):
             'message': message,
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# Stream Song Request JSON APIs, Management Dashboard & OBS Overlay
+# ---------------------------------------------------------------------------
+
+def _match_song_by_query(query):
+    text = (query or '').strip()
+    if not text:
+        return None
+    if text.isdigit():
+        num = int(text)
+        song = Song.objects.filter(pk=num).first() or Song.objects.filter(number=num).first()
+        if song:
+            return song
+    exact = Song.objects.filter(title__iexact=text).first()
+    if exact:
+        return exact
+    return Song.objects.filter(Q(title__icontains=text) | Q(artist__icontains=text)).order_by(
+        F('number').asc(nulls_last=True), 'title', 'id'
+    ).first()
+
+
+def api_songs_search(request):
+    """공개 방송용 곡 검색 API (상위 10곡, 악보 정보 절대 미포함)."""
+    q = (request.GET.get('q') or '').strip()
+    qs = Song.objects.all()
+    if q:
+        qs = qs.filter(Q(title__icontains=q) | Q(artist__icontains=q))
+    qs = qs.order_by(F('number').asc(nulls_last=True), 'title', 'id')[:10]
+    return JsonResponse(
+        {
+            'ok': True,
+            'count': qs.count(),
+            'songs': [_serialize_song_public(song) for song in qs],
+        }
+    )
+
+
+def api_requests_queue(request):
+    """현재 PLAYING / WAITING 신청곡 목록을 순서대로 반환."""
+    playing_qs = SongRequest.objects.select_related('song').filter(
+        status=SongRequest.Status.PLAYING
+    ).order_by('created_at', 'id')
+    waiting_qs = SongRequest.objects.select_related('song').filter(
+        status=SongRequest.Status.WAITING
+    ).order_by('created_at', 'id')
+
+    playing = [_serialize_song_request(r) for r in playing_qs]
+    waiting = [_serialize_song_request(r) for r in waiting_qs]
+    return JsonResponse(
+        {
+            'ok': True,
+            'playing': playing,
+            'waiting': waiting,
+            'queue': [*playing, *waiting],
+        }
+    )
+
+
+@csrf_exempt
+@require_POST
+def api_requests_add(request):
+    """방송 신청곡 등록 API (X-API-Key 헤더 또는 관리자 세션 로그인 필요)."""
+    if not _is_stream_api_authorized(request):
+        return JsonResponse({'ok': False, 'error': '인증되지 않은 요청입니다.'}, status=403)
+
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
+    else:
+        payload = request.POST
+
+    requester = (payload.get('requester') or '').strip()[:100]
+    query = (payload.get('query') or payload.get('song_title') or '').strip()
+    message = (payload.get('message') or '').strip()[:200]
+
+    if not requester:
+        return JsonResponse({'ok': False, 'error': '신청자 닉네임(requester)을 입력해 주세요.'}, status=400)
+    if not query:
+        return JsonResponse({'ok': False, 'error': '신청곡 제목 또는 ID(query)를 입력해 주세요.'}, status=400)
+
+    matched_song = _match_song_by_query(query)
+    song_title = matched_song.title if matched_song else query[:200]
+
+    req = SongRequest.objects.create(
+        song=matched_song,
+        song_title=song_title,
+        requester=requester,
+        message=message,
+        status=SongRequest.Status.WAITING,
+    )
+    return JsonResponse({'ok': True, 'request': _serialize_song_request(req)}, status=201)
+
+
+@csrf_exempt
+@require_POST
+def api_request_status(request, req_id):
+    """방송 신청곡 상태 변경 API (X-API-Key 헤더 또는 관리자 세션 로그인 필요)."""
+    if not _is_stream_api_authorized(request):
+        return JsonResponse({'ok': False, 'error': '인증되지 않은 요청입니다.'}, status=403)
+
+    req = get_object_or_404(SongRequest.objects.select_related('song'), pk=req_id)
+
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
+        new_status = (payload.get('status') or '').strip().upper()
+    else:
+        new_status = (request.POST.get('status') or '').strip().upper()
+
+    valid_statuses = dict(SongRequest.Status.choices)
+    if new_status not in valid_statuses:
+        return JsonResponse({'ok': False, 'error': '유효하지 않은 신청곡 상태입니다.'}, status=400)
+
+    req.status = new_status
+    req.save(update_fields=['status'])
+    return JsonResponse({'ok': True, 'request': _serialize_song_request(req)})
+
+
+@admin_login_required
+def request_manage(request):
+    """방송용 신청곡 큐 관리 대시보드 (관리자 로그인 필수)."""
+    playing_requests = SongRequest.objects.select_related('song').filter(
+        status=SongRequest.Status.PLAYING
+    ).order_by('created_at', 'id')
+    waiting_requests = SongRequest.objects.select_related('song').filter(
+        status=SongRequest.Status.WAITING
+    ).order_by('created_at', 'id')
+    recent_requests = SongRequest.objects.select_related('song').filter(
+        status__in=[SongRequest.Status.DONE, SongRequest.Status.SKIPPED]
+    ).order_by('-created_at', '-id')[:20]
+
+    context = {
+        'playing_requests': playing_requests,
+        'waiting_requests': waiting_requests,
+        'recent_requests': recent_requests,
+        'counts': {
+            'playing': playing_requests.count(),
+            'waiting': waiting_requests.count(),
+            'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
+            'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
+        },
+    }
+    return render(request, 'playlist/request_manage.html', context)
+
+
+def request_overlay(request):
+    """OBS 브라우저 소스용 투명 신청곡 대기열 오버레이."""
+    return render(request, 'playlist/request_overlay.html')

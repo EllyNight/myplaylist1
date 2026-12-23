@@ -174,7 +174,7 @@
                 {% endif %}
             </div>
             <div class="sheet-manage-btns">
-                <a href="{{ sheet.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">보기</a>
+                <a href="{% url 'playlist:sheet_file' sheet.pk %}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">보기</a>
                 <button type="button" class="btn btn-secondary btn-sm" data-sheet-save="{% url 'playlist:sheet_update' sheet.pk %}">저장</button>
                 <button type="button" class="btn btn-danger btn-sm" data-sheet-delete="{% url 'playlist:sheet_delete' sheet.pk %}" data-sheet-name="{{ sheet.label }}">삭제</button>
             </div>

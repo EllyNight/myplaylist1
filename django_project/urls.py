@@ -15,7 +15,6 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path, include
 
@@ -24,6 +23,5 @@ urlpatterns = [
     path('blog/', include('blog.urls')),
     path('', include('playlist.urls')),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# 보안 정책: 악보 파일(/media/...) 직접 URL 노출 금지.
+# 승인된 사용자 전용 스트리밍 엔드포인트(/sheets/<sheet_id>/file/)를 통해서만 서빙합니다.

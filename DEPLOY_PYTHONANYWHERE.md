@@ -126,15 +126,14 @@ from django.core.wsgi import get_wsgi_application
 application = get_wsgi_application()
 ```
 
-### 4-3. Static files 매핑 (2줄 추가)
-**Web 탭**을 아래로 내려 **Static files** 섹션에 아래 2줄을 그대로 추가합니다.
+### 4-3. Static files 매핑 (1줄만 추가 — `/media/`는 절대 추가하지 말 것!)
+**Web 탭**을 아래로 내려 **Static files** 섹션에 아래 **1줄만** 추가합니다.
 
 | URL | Directory |
 | --- | --- |
 | `/static/` | `/home/내아이디/내레포이름/staticfiles` |
-| `/media/` | `/home/내아이디/내레포이름/media` |
 
-> **중요:** `/media/` 매핑을 등록해야 업로드한 PDF 및 이미지 악보가 웹 페이지의 인라인 뷰어와 라이트박스에서 정상 표시됩니다.
+> **보안 중요:** 악보 파일은 승인된 사용자 전용 스트리밍 엔드포인트(`/sheets/<sheet_id>/file/`)로만 제공됩니다. `/media/` 매핑을 등록하면 미승인 사용자가 파일 URL로 우회 접근할 수 있으므로 **반드시 `/media/` 매핑을 제거**해 주세요.
 
 ---
 
@@ -173,6 +172,7 @@ os.environ['DJANGO_DEBUG'] = 'False'
 os.environ['DJANGO_SECRET_KEY'] = '1번에서-복사한-시크릿-키'
 os.environ['DJANGO_ALLOWED_HOSTS'] = '내아이디.pythonanywhere.com'
 os.environ['DJANGO_ADMIN_URL'] = '나만의-숨긴-관리자-경로/'  # 끝에 슬래시 / 포함 권장
+os.environ['STREAM_API_KEY'] = '긴-랜덤-방송용-API-키'  # 외부 봇/스크립트 X-API-Key 인증용
 ```
 
 - `DJANGO_DEBUG = 'False'`로 설정하면 `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `SESSION_COOKIE_HTTPONLY`, `SECURE_CONTENT_TYPE_NOSNIFF`, `SECURE_BROWSER_XSS_FILTER`, `SECURE_SSL_REDIRECT`, `SECURE_PROXY_SSL_HEADER`, HSTS 옵션이 자동 적용됩니다.

@@ -417,6 +417,10 @@ button, input, select, textarea {
     margin-bottom: 24px;
 }
 
+.stats-grid.stats-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .stat-card {
     position: relative;
     padding: 18px 20px;
@@ -1234,6 +1238,87 @@ button, input, select, textarea {
 .detail-hero {
     padding: 26px 28px;
     margin-bottom: 22px;
+}
+
+.detail-hero.detail-hero-compact {
+    margin-bottom: 0;
+}
+
+/* Stream Request Manage Dashboard */
+.req-manual-form {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 1.2fr auto;
+    gap: 10px;
+    align-items: center;
+}
+
+.req-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.req-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: rgba(11, 14, 20, 0.62);
+    border: 1px solid var(--border-subtle);
+}
+
+.req-card-playing {
+    border-color: var(--emerald-border);
+    background: rgba(16, 185, 129, 0.08);
+}
+
+.req-card-muted {
+    opacity: 0.78;
+}
+
+.req-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 260px;
+}
+
+.req-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.req-song-link {
+    font-weight: 700;
+    color: #7DD3FC;
+}
+
+.req-song-link:hover {
+    text-decoration: underline;
+}
+
+.req-meta {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+
+.req-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+    .req-manual-form {
+        grid-template-columns: 1fr;
+    }
 }
 
 .detail-hero-top {

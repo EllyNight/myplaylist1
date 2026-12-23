@@ -4,7 +4,7 @@
 {% block title %}{{ song.title }} — {{ song.artist }} | Piano/Band Playlist{% endblock %}
 
 {% block extra_head %}
-{% if pdf_sheets %}
+{% if can_view_sheets and pdf_sheets %}
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 {% endif %}
 {% endblock %}
@@ -30,7 +30,7 @@
 </div>
 
 <!-- Song Metadata Hero Card -->
-<section class="glass-card detail-hero">
+<section class="glass-card detail-hero {% if not can_view_sheets %}detail-hero-compact{% endif %}">
     <div class="detail-hero-top">
         <div class="detail-title-wrap">
             <div class="detail-kicker">
@@ -44,10 +44,10 @@
                 <span class="badge badge-genre-{{ song.genre }}">{{ song.get_genre_display }}</span>
                 {% endif %}
                 <span id="detail-status-badge" class="badge badge-status-{{ song.status }}">{{ song.get_status_display }}</span>
-                {% if sheets %}
+                {% if can_view_sheets and sheets %}
                 <span class="badge badge-sheet">악보 {{ sheets|length }}개</span>
                 {% endif %}
-                {% if not user.is_authenticated and song.is_setlist %}
+                {% if not user.is_staff and not user.is_superuser and song.is_setlist %}
                 <span class="badge badge-setlist-readonly">★ 셋리스트 선정됨</span>
                 {% endif %}
             </div>
@@ -56,7 +56,7 @@
         </div>
 
         <div class="detail-hero-actions">
-            {% if user.is_authenticated %}
+            {% if user.is_staff or user.is_superuser %}
             <button
                 type="button"
                 class="btn {% if song.is_setlist %}btn-amber{% else %}btn-secondary{% endif %}"
@@ -70,7 +70,7 @@
             </button>
             {% endif %}
 
-            {% if sheets %}
+            {% if can_view_sheets and sheets %}
             <button type="button" class="btn btn-primary" data-open-performance="0">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="15 3 21 3 21 9"/>
@@ -82,24 +82,23 @@
             </button>
             {% endif %}
 
-            {% if user.is_authenticated and sheets %}
-                {% if song.is_ai_scanned %}
-                <button type="button" id="ai-scan-sheet-btn" class="btn btn-emerald" disabled title="이미 AI 스캔이 완료된 곡입니다">
-                    ✅ AI 스캔 완료
-                </button>
-                {% else %}
-                <button
-                    type="button"
-                    id="ai-scan-sheet-btn"
-                    class="btn btn-ai-scan"
-                    data-scan-url="{% url 'playlist:scan_song_sheet' song.pk %}"
-                >
-                    ✨ AI 악보 스캔
-                </button>
+            {% if user.is_staff or user.is_superuser %}
+                {% if sheets %}
+                    {% if song.is_ai_scanned %}
+                    <button type="button" id="ai-scan-sheet-btn" class="btn btn-emerald" disabled title="이미 AI 스캔이 완료된 곡입니다">
+                        ✅ AI 스캔 완료
+                    </button>
+                    {% else %}
+                    <button
+                        type="button"
+                        id="ai-scan-sheet-btn"
+                        class="btn btn-ai-scan"
+                        data-scan-url="{% url 'playlist:scan_song_sheet' song.pk %}"
+                    >
+                        ✨ AI 악보 스캔
+                    </button>
+                    {% endif %}
                 {% endif %}
-            {% endif %}
-
-            {% if user.is_authenticated %}
             <a href="{% url 'playlist:song_edit' song.pk %}" class="btn btn-secondary">수정</a>
             <button type="button" id="open-delete-song-modal" class="btn btn-danger">삭제</button>
             {% endif %}
@@ -129,9 +128,9 @@
         </div>
 
         <div class="meta-tile">
-            <div class="meta-tile-label">연습 상태{% if user.is_authenticated %} (빠른 변경){% endif %}</div>
+            <div class="meta-tile-label">연습 상태{% if user.is_staff or user.is_superuser %} (빠른 변경){% endif %}</div>
             <div class="meta-tile-value">
-                {% if user.is_authenticated %}
+                {% if user.is_staff or user.is_superuser %}
                 <select class="status-quick-select" data-quick-status-url="{% url 'playlist:quick_status' song.pk %}" aria-label="연습 상태 변경">
                     {% for value, label in statuses %}
                     <option value="{{ value }}" {% if song.status == value %}selected{% endif %}>{{ label }}</option>
@@ -172,7 +171,7 @@
         </div>
         {% if song.memo %}
         <div class="memo-content">{{ song.memo|linkify_memo }}</div>
-        {% elif user.is_authenticated %}
+        {% elif user.is_staff or user.is_superuser %}
         <p class="memo-empty">아직 작성된 연주 메모가 없습니다. '수정' 버튼을 눌러 코드 진행이나 합주 포인트를 기록해 보세요.</p>
         {% else %}
         <p class="memo-empty">등록된 연주 메모가 없습니다.</p>
@@ -180,7 +179,8 @@
     </div>
 </section>
 
-<!-- Inline Sheet Music Viewer Section (Public Read-Only + Performance Mode) -->
+{% if can_view_sheets %}
+<!-- Inline Sheet Music Viewer Section (Approved Users & Admins Only) -->
 <section class="glass-card sheet-section" id="sheet-viewer-section">
     <div class="section-header">
         <h2 class="section-title">
@@ -206,7 +206,7 @@
                 연주 모드 (전체화면 집중 보기)
             </button>
             {% endif %}
-            {% if user.is_authenticated %}
+            {% if user.is_staff or user.is_superuser %}
             <a href="#sheet-upload-section" class="btn btn-emerald btn-sm">+ 악보 추가</a>
             {% endif %}
         </div>
@@ -243,21 +243,21 @@
                         {% if sheet.is_image %}
                         <button type="button" class="btn btn-secondary btn-sm" data-open-lightbox="{{ sheet.pk }}">확대 라이트박스</button>
                         {% endif %}
-                        <a href="{{ sheet.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">새 탭 전체화면</a>
-                        <a href="{{ sheet.file.url }}" download class="btn btn-ghost btn-sm">다운로드</a>
+                        <a href="{% url 'playlist:sheet_file' sheet.pk %}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">새 탭 전체화면</a>
+                        <a href="{% url 'playlist:sheet_file' sheet.pk %}?download=1" class="btn btn-ghost btn-sm">다운로드</a>
                     </div>
                 </div>
 
                 {% if sheet.is_image %}
                 <div class="sheet-image-stage" data-open-lightbox="{{ sheet.pk }}" title="클릭하여 전체화면 라이트박스로 보기">
-                    <img src="{{ sheet.file.url }}" alt="{{ song.title }} - {{ sheet.label }}" loading="lazy">
+                    <img src="{% url 'playlist:sheet_file' sheet.pk %}" alt="{{ song.title }} - {{ sheet.label }}" loading="lazy">
                     <span class="sheet-zoom-hint">클릭하여 확대 보기</span>
                 </div>
                 {% elif sheet.is_pdf %}
                 <div
                     class="pdf-viewer-shell"
                     data-pdf-viewer
-                    data-pdf-url="{{ sheet.file.url }}"
+                    data-pdf-url="{% url 'playlist:sheet_file' sheet.pk %}"
                     data-pdf-title="{{ song.title }} - {{ sheet.label }}"
                     data-sheet-index="{{ forloop.counter0 }}"
                     data-sheet-id="{{ sheet.pk }}"
@@ -293,7 +293,7 @@
                 </div>
                 {% else %}
                 <div style="padding: 24px; text-align: center;">
-                    <a href="{{ sheet.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">파일 열기 ({{ sheet.filename }})</a>
+                    <a href="{% url 'playlist:sheet_file' sheet.pk %}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">파일 열기 ({{ sheet.filename }})</a>
                 </div>
                 {% endif %}
             </div>
@@ -302,14 +302,14 @@
     {% else %}
         <div class="sheet-empty-viewer">
             <p style="margin: 0 0 8px; font-weight: 600; color: var(--text-primary);">등록된 악보가 아직 없습니다</p>
-            {% if user.is_authenticated %}
+            {% if user.is_staff or user.is_superuser %}
             <p style="margin: 0; font-size: 0.86rem;">아래 업로드 영역에 PDF 또는 이미지 악보(PNG, JPG, WEBP)를 드래그 앤 드롭하여 바로 추가하세요.</p>
             {% endif %}
         </div>
     {% endif %}
 </section>
 
-{% if user.is_authenticated %}
+{% if user.is_staff or user.is_superuser %}
 <!-- Direct Sheet Upload & Management Section (Admin Only) -->
 <section class="glass-card sheet-section" id="sheet-upload-section">
     <div class="section-header">
@@ -323,7 +323,6 @@
         </h2>
     </div>
 
-    <!-- Drag & Drop Multi-file Upload Form -->
     <form method="post" action="{% url 'playlist:sheet_upload' song.pk %}" enctype="multipart/form-data">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ request.path }}">
@@ -475,8 +474,9 @@
     <button type="button" id="perf-prev" class="perf-nav-btn prev" aria-label="이전 악보">&lsaquo;</button>
     <button type="button" id="perf-next" class="perf-nav-btn next" aria-label="다음 악보">&rsaquo;</button>
 </div>
+{% endif %}
 
-{% if user.is_authenticated %}
+{% if user.is_staff or user.is_superuser %}
 <!-- Delete Song Confirmation Modal (Admin Only) -->
 <div id="delete-song-backdrop" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-song-title">
     <div class="glass-card confirm-dialog">

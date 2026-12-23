@@ -1,0 +1,202 @@
+{% extends "playlist/base.html" %}
+
+{% block title %}신청곡 관리 | Piano/Band Playlist{% endblock %}
+
+{% block content %}
+<div class="detail-nav">
+    <div>
+        <h1 style="margin: 0; font-size: 1.5rem;">방송용 신청곡 큐 관리</h1>
+        <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">클릭 한 번으로 연주 시작 · 완료 · 패스 상태를 전환할 수 있습니다.</p>
+    </div>
+    <div class="detail-nav-arrows">
+        <a href="{% url 'playlist:request_overlay' %}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">OBS 오버레이 열기 &rarr;</a>
+        <a href="{% url 'playlist:song_list' %}" class="btn btn-secondary btn-sm">플레이리스트</a>
+    </div>
+</div>
+
+<section class="stats-grid" aria-label="신청곡 요약">
+    <div class="stat-card stat-ready" style="cursor: default;">
+        <div>
+            <div class="stat-label">연주중</div>
+            <div class="stat-value" id="req-count-playing">{{ counts.playing }}</div>
+        </div>
+    </div>
+    <div class="stat-card stat-setlist" style="cursor: default;">
+        <div>
+            <div class="stat-label">대기중</div>
+            <div class="stat-value" id="req-count-waiting">{{ counts.waiting }}</div>
+        </div>
+    </div>
+    <div class="stat-card stat-sheets" style="cursor: default;">
+        <div>
+            <div class="stat-label">완료</div>
+            <div class="stat-value" id="req-count-done">{{ counts.done }}</div>
+        </div>
+    </div>
+    <div class="stat-card stat-total" style="cursor: default;">
+        <div>
+            <div class="stat-label">패스</div>
+            <div class="stat-value" id="req-count-skipped">{{ counts.skipped }}</div>
+        </div>
+    </div>
+</section>
+
+<!-- Quick Manual Request Add Form -->
+<section class="glass-card sheet-section" style="padding: 18px 20px;">
+    <form id="req-manual-form" class="req-manual-form">
+        <input type="text" id="req-input-requester" class="form-input form-input-sm" placeholder="시청자 닉네임 *" required>
+        <input type="text" id="req-input-query" class="form-input form-input-sm" placeholder="곡 제목 또는 ID *" required>
+        <input type="text" id="req-input-message" class="form-input form-input-sm" placeholder="신청 메모 (선택)">
+        <button type="submit" class="btn btn-primary btn-sm">+ 신청곡 추가</button>
+    </form>
+</section>
+
+<!-- Playing Now -->
+<section class="glass-card sheet-section">
+    <h2 class="section-title" style="margin-bottom: 14px;">현재 연주중</h2>
+    <div class="req-list">
+        {% for req in playing_requests %}
+        <article class="req-card req-card-playing" data-req-id="{{ req.pk }}">
+            <div class="req-info">
+                <div class="req-title-row">
+                    <span class="badge badge-status-READY">연주중</span>
+                    {% if req.song %}
+                    <a href="{% url 'playlist:song_detail' req.song.pk %}" class="req-song-link">{{ req.song.title }} — {{ req.song.artist }}</a>
+                    {% else %}
+                    <strong>{{ req.song_title }}</strong>
+                    {% endif %}
+                </div>
+                <div class="req-meta">신청자: <strong>{{ req.requester }}</strong>{% if req.message %} &middot; {{ req.message }}{% endif %}</div>
+            </div>
+            <div class="req-actions">
+                <button type="button" class="btn btn-emerald btn-sm" data-req-status="DONE" data-req-url="{% url 'playlist:api_request_status' req.pk %}">완료</button>
+                <button type="button" class="btn btn-danger btn-sm" data-req-status="SKIPPED" data-req-url="{% url 'playlist:api_request_status' req.pk %}">패스</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-req-status="WAITING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">대기로</button>
+            </div>
+        </article>
+        {% empty %}
+        <p class="memo-empty">현재 연주 중인 신청곡이 없습니다.</p>
+        {% endfor %}
+    </div>
+</section>
+
+<!-- Waiting Queue -->
+<section class="glass-card sheet-section">
+    <h2 class="section-title" style="margin-bottom: 14px;">대기열 ({{ waiting_requests|length }})</h2>
+    <div class="req-list">
+        {% for req in waiting_requests %}
+        <article class="req-card" data-req-id="{{ req.pk }}">
+            <div class="req-info">
+                <div class="req-title-row">
+                    <span class="badge badge-meta">#{{ forloop.counter }}</span>
+                    <span class="badge badge-status-PRACTICING">대기중</span>
+                    {% if req.song %}
+                    <a href="{% url 'playlist:song_detail' req.song.pk %}" class="req-song-link">{{ req.song.title }} — {{ req.song.artist }}</a>
+                    {% else %}
+                    <strong>{{ req.song_title }}</strong>
+                    <span class="badge badge-genre-OTHER">자유 신청</span>
+                    {% endif %}
+                </div>
+                <div class="req-meta">신청자: <strong>{{ req.requester }}</strong>{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.created_at|date:"H:i" }}</div>
+            </div>
+            <div class="req-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-req-status="PLAYING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">연주 시작</button>
+                <button type="button" class="btn btn-emerald btn-sm" data-req-status="DONE" data-req-url="{% url 'playlist:api_request_status' req.pk %}">완료</button>
+                <button type="button" class="btn btn-danger btn-sm" data-req-status="SKIPPED" data-req-url="{% url 'playlist:api_request_status' req.pk %}">패스</button>
+            </div>
+        </article>
+        {% empty %}
+        <p class="memo-empty">대기 중인 신청곡이 없습니다.</p>
+        {% endfor %}
+    </div>
+</section>
+
+<!-- Recent Done / Skipped -->
+<section class="glass-card sheet-section">
+    <h2 class="section-title" style="margin-bottom: 14px;">최근 처리된 곡</h2>
+    <div class="req-list">
+        {% for req in recent_requests %}
+        <article class="req-card req-card-muted">
+            <div class="req-info">
+                <div class="req-title-row">
+                    <span class="badge {% if req.status == 'DONE' %}badge-status-READY{% else %}badge-status-PLANNED{% endif %}">{{ req.get_status_display }}</span>
+                    {% if req.song %}
+                    <a href="{% url 'playlist:song_detail' req.song.pk %}" class="req-song-link">{{ req.song.title }} — {{ req.song.artist }}</a>
+                    {% else %}
+                    <span>{{ req.song_title }}</span>
+                    {% endif %}
+                </div>
+                <div class="req-meta">신청자: {{ req.requester }}{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.created_at|date:"m/d H:i" }}</div>
+            </div>
+            <div class="req-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-req-status="WAITING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">다시 대기</button>
+            </div>
+        </article>
+        {% empty %}
+        <p class="memo-empty">최근 처리된 신청곡 기록이 없습니다.</p>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+    const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+
+    document.querySelectorAll('[data-req-status]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+                const resp = await fetch(btn.dataset.reqUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrf,
+                    },
+                    body: JSON.stringify({ status: btn.dataset.reqStatus }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    alert(data.error || '상태 변경 실패');
+                    btn.disabled = false;
+                    return;
+                }
+                window.location.reload();
+            } catch (e) {
+                alert('네트워크 오류가 발생했습니다.');
+                btn.disabled = false;
+            }
+        });
+    });
+
+    const form = document.getElementById('req-manual-form');
+    if (form) {
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const requester = document.getElementById('req-input-requester').value.trim();
+            const query = document.getElementById('req-input-query').value.trim();
+            const message = document.getElementById('req-input-message').value.trim();
+            try {
+                const resp = await fetch('{% url "playlist:api_requests_add" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrf,
+                    },
+                    body: JSON.stringify({ requester, query, message }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    alert(data.error || '신청곡 추가 실패');
+                    return;
+                }
+                window.location.reload();
+            } catch (err) {
+                alert('네트워크 오류가 발생했습니다.');
+            }
+        });
+    }
+})();
+</script>
+{% endblock %}

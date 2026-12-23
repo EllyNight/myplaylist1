@@ -37,30 +37,33 @@
                 </span>
                 <span class="brand-text-group">
                     <span class="brand-title">Piano/Band Playlist</span>
-                    <span class="brand-subtitle">Studio Archive &amp; Sheet Vault</span>
+                    <span class="brand-subtitle">{% if can_view_sheets %}Studio Archive &amp; Sheet Vault{% else %}Studio Music Archive{% endif %}</span>
                 </span>
             </a>
 
             <nav class="header-actions" aria-label="주 메뉴">
                 {% if user.is_authenticated %}
-                <a href="{% url 'playlist:song_create' %}" class="btn btn-primary">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-                        <line x1="12" y1="5" x2="12" y2="19"/>
-                        <line x1="5" y1="12" x2="19" y2="12"/>
-                    </svg>
-                    새 곡 추가
-                </a>
-                <form method="post" action="{% url 'playlist:logout' %}" class="inline-logout-form">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-secondary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                            <polyline points="16 17 21 12 16 7"/>
-                            <line x1="21" y1="12" x2="9" y2="12"/>
+                    {% if user.is_staff or user.is_superuser %}
+                    <a href="{% url 'playlist:request_manage' %}" class="btn btn-secondary">신청곡 관리</a>
+                    <a href="{% url 'playlist:song_create' %}" class="btn btn-primary">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
                         </svg>
-                        로그아웃
-                    </button>
-                </form>
+                        새 곡 추가
+                    </a>
+                    {% endif %}
+                    <form method="post" action="{% url 'playlist:logout' %}" class="inline-logout-form">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-secondary">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                                <polyline points="16 17 21 12 16 7"/>
+                                <line x1="21" y1="12" x2="9" y2="12"/>
+                            </svg>
+                            로그아웃
+                        </button>
+                    </form>
                 {% else %}
                 <a href="{% url 'playlist:login' %}" class="btn btn-secondary">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -93,7 +96,7 @@
 
     <footer class="site-footer">
         <div class="container">
-            Piano/Band Playlist &middot; Music Performance Archive &amp; Sheet Music Manager
+            Piano/Band Playlist &middot; {% if can_view_sheets %}Music Performance Archive &amp; Sheet Music Manager{% else %}Music Performance Archive{% endif %}
         </div>
     </footer>
 

@@ -79,7 +79,9 @@ work5/
 │   ├── admin.py                      # SongAdmin(SheetMusicInline 포함), SheetMusicAdmin
 │   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
 │   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄 편집/보안/다중 카테고리/메모링크·PDF뷰어/AI스캔/장르 테스트 (17개)
+│   ├── utils.py                      # can_view_sheets(user) 악보 열람 권한 통합 헬퍼
+│   ├── context_processors.py         # 전 템플릿 can_view_sheets 컨텍스트 프로세서
+│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API 테스트 (19개)
 │   ├── services/
 │   │   ├── __init__.py
 │   │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
@@ -91,7 +93,8 @@ work5/
 │   │   ├── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
 │   │   ├── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
 │   │   ├── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
-│   │   └── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
+│   │   ├── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
+│   │   └── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
 │   ├── management/commands/
 │   │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
 │   ├── templates/playlist/
@@ -163,7 +166,14 @@ erDiagram
 | `/song/new/` | GET/POST | `song_create` (`playlist:song_create`) | 로그인 | 새 곡 등록 + 초기 악보 다중 업로드 |
 | `/song/<pk>/edit/` | GET/POST | `song_edit` (`playlist:song_edit`) | 로그인 | 곡 정보 수정 + 추가 업로드 + 등록 악보 인라인/일괄 관리 |
 | `/song/<pk>/delete/` | GET/POST | `song_delete` (`playlist:song_delete`) | 로그인 | 곡 및 연결된 모든 악보 파일/레코드 영구 삭제 |
-| `/songs/bulk-update/` | POST | `bulk_update_songs` (`playlist:bulk_update_songs`) | 로그인(AJAX 403) | 선택 곡의 `status`/`category`/`is_setlist`를 ORM `.update()`로 일괄 갱신 + 최신 `stats` JSON 반환 |
+| `/sheets/<sheet_id>/file/` | GET | `sheet_file` (`playlist:sheet_file`) | 승인/스태프 (`404` 은닉) | 보호된 악보 파일 스트리밍 (`FileResponse`, `?download=1` 첨부 다운로드, 미승인 시 `Http404`) |
+| `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (상위 10곡, 악보 정보 미포함 JSON) |
+| `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING` 신청곡 큐 JSON |
+| `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 관리자 | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
+| `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 관리자 | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING`) |
+| `/requests/manage/` | GET | `request_manage` (`playlist:request_manage`) | 관리자 | 방송용 신청곡 큐 관리 대시보드 |
+| `/overlay/requests/` | GET | `request_overlay` (`playlist:request_overlay`) | 공개 | OBS 브라우저 소스용 투명 오버레이 (5초 자동 갱신) |
+| `/songs/bulk-update/` | POST | `bulk_update_songs` (`playlist:bulk_update_songs`) | 관리자(AJAX 403) | 선택 곡의 `status`/`category`/`genre`/`is_setlist`를 ORM `.update()`로 일괄 갱신 + 최신 `stats` JSON 반환 |
 | `/song/<pk>/toggle-setlist/` | POST | `toggle_setlist` (`playlist:toggle_setlist`) | 로그인(항상 403) | 셋리스트 별표 토글 후 `is_setlist`, `setlist_count` JSON 반환 |
 | `/song/<pk>/quick-status/` | POST | `quick_status` (`playlist:quick_status`) | 로그인(항상 403) | 곡 상세에서 연습 상태 즉시 변경 JSON 반환 |
 | `/song/<pk>/scan-sheet/` | POST | `scan_song_sheet_view` (`playlist:scan_song_sheet`) | 로그인(항상 403) | 대표 악보 1페이지 Gemini AI 스캔(BPM·키 추출, 곡당 1회 제한) |
@@ -287,7 +297,7 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 17개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 19개 항목을 검증합니다.
 1. `seed_songs` 151곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -305,6 +315,8 @@ python manage.py test playlist -v 2
 15. 일괄 AI 스캔 이미 스캔된 곡 건너뜀, 비어 있는 `bpm`/`song_key`만 채움 및 요약 메시지 검증
 16. `gemini-helium` 기본 모델 및 `thinking_level=low` 설정 전달 검증
 17. 곡 장르(`KPOP`/`JPOP`/`POP`/`OTHER`/`UNSET`) 폼·상세 표시, GET 조합 필터 및 일괄 장르 변경 검증
+18. 악보 승인제(`UserProfile.is_sheet_approved`) 완전 은닉, `/sheets/<id>/file/` `404` 차단 및 보호 스트리밍 검증
+19. 방송 신청곡 JSON API 4종(`X-API-Key` 인증, 악보 정보 미노출, 자동 매칭), 관리 대시보드 및 투명 OBS 오버레이 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.
