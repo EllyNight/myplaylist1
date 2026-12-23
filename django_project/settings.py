@@ -141,13 +141,10 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'ko-kr'
-
-TIME_ZONE = 'Asia/Seoul'
-
+LANGUAGE_CODE = 'ko-kr'     # 어드민 페이지 한국어 표시 (선택)
+TIME_ZONE = 'Asia/Seoul'    # 한국 시간(KST)으로 변경
 USE_I18N = True
-
-USE_TZ = True
+USE_TZ = True               # DB에는 UTC로 저장하고, 화면(어드민 등)에만 한국 시간으로 자동 변환
 
 
 # Static files (CSS, JavaScript, Images)
