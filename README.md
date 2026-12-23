@@ -1,11 +1,12 @@
 # My Playlist (Playlist Book + OBS Overlay)
 
-**My Playlist**는 연주곡 아카이브와 악보(PDF/이미지)를 한곳에서 관리하고, 태블릿·모니터에서 바로 보며 연주할 수 있도록 만든 **Django 5.2 기반 풀스택 웹 애플리케이션**입니다. (Git 저장소에는 개인 DB·악보 파일·개인 곡 목록이 포함되지 않으며, 클론 후 빈 플레이리스트로 시작하거나 `seed_songs`로 샘플 2곡을 적재할 수 있습니다.)
+**My Playlist**는 연주곡 아카이브와 악보(PDF/이미지)를 한곳에서 관리하고, 태블릿·모니터에서 바로 보며 연주할 수 있도록 만든 **오픈소스(Open Source) Django 5.2 기반 풀스택 웹 애플리케이션**입니다. (Git 저장소에는 개인 DB·악보 파일·개인 곡 목록이 포함되지 않으며, 클론 후 빈 플레이리스트로 시작하거나 `seed_songs`로 샘플 2곡을 적재할 수 있습니다.)
 
 - **공개 열람(Read-Only):** 누구나 플레이리스트 검색·필터·정렬, 곡 메타데이터(키·BPM·장르·참고 링크) 및 연주 메모 열람, 방송용 신청곡 조회·OBS 오버레이, 다크/라이트 테마 전환을 사용할 수 있습니다.
 - **승인제 악보 열람(Stealth Protection):** 슈퍼유저·스태프 또는 `UserProfile.is_sheet_approved=True`로 승인된 계정(`can_view_sheets(user)`)만 인라인 PDF.js·이미지 악보 뷰어, 확대 라이트박스, 연주 모드 및 보호 파일 스트리밍(`/sheets/<id>/file/`)에 접근할 수 있습니다. 비로그인·미승인 방문자에게는 UI·HTML 소스에서 악보 흔적을 완전히 제거하고, 파일 URL 직접 접근 시 `404`로 은닉합니다.
 - **관리자 전용 편집:** 회원가입 없이 관리자(`is_staff` / `is_superuser`) 로그인 후에만 곡 CRUD, 다중 선택 일괄 편집/전체 선택, AI 악보 스캔, 악보 다중 업로드/라벨·순서 수정/일괄 삭제, 셋리스트 즐겨찾기 토글, 방송 신청곡 큐 관리(`/requests/manage/`)가 활성화됩니다. 사이트 이름 변경(`POST /api/site-settings/`)은 **최상위 관리자(`is_superuser`) 전용**입니다.
 - **배포 호환:** PythonAnywhere 무료 호스팅(`<your-username>.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
+- **오픈소스 프로젝트:** 누구나 자유롭게 포크(Fork)·클론·커스터마이징·자체 호스팅 및 기여(Issue/PR)할 수 있는 오픈소스 소프트웨어입니다 ([11. 오픈소스 및 라이선스](#11-오픈소스-및-라이선스-open-source) 참고).
 
 > [!WARNING]
 > **저작권 및 악보 사용 고지:** 본 저장소에는 어떠한 악보 파일(`media/`)도 포함되어 있지 않습니다. 또한 **악보바다(Akbobada) 등 저작권·무단 복제 및 재배포 금지가 명시된 상업용/유료 악보는 일절 사용하지 않습니다.** 승인제 악보 열람 권한의 법적 한계 및 책임 범위는 문서 하단 [10. 저작권 및 법적 고지](#10-저작권-및-법적-고지-악보-사용-권한-안내)를 반드시 확인해 주세요.
@@ -69,6 +70,7 @@ flowchart TD
 ├── .env.example                      # 운영 환경 변수 템플릿 (SECRET_KEY, DEBUG, ALLOWED_HOSTS, ADMIN_URL, gemini-api-key, STREAM_API_KEY)
 ├── .gitignore                        # db.sqlite3, /staticfiles/, /media/, .env 등 제외 (!.env.example 추적)
 ├── DEPLOY_PYTHONANYWHERE.md          # PythonAnywhere 단계별 배포·보안 설정 매뉴얼
+├── LICENSE                           # MIT 오픈소스 라이선스
 ├── README.md                         # 프로젝트 작동 구조 문서 (현재 파일)
 ├── db.sqlite3                        # 로컬 SQLite 데이터베이스 (Git 제외)
 ├── staticfiles/                      # collectstatic 수집 결과 (Git 제외)
@@ -399,3 +401,12 @@ python manage.py test playlist -v 2
 ### 4. 책임의 귀속
 - 본 소프트웨어를 설치·배포·운영하는 사용자(운영자)가 업로드하거나 열람 권한을 부여하는 모든 악보·이미지·파일의 저작권 적법성 확인 및 그에 따른 민·형사상 법적 책임은 전적으로 운영자 본인에게 있습니다.
 - 본 문서는 일반적인 정보 제공 목적이며 법률 자문이 아닙니다. 실제 공유·합주·방송 활용 시에는 반드시 관련 저작권법 및 각 플랫폼의 이용약관을 확인하거나 전문가의 자문을 받으시기 바랍니다.
+
+---
+
+## 11. 오픈소스 및 라이선스 (Open Source)
+
+- **오픈소스 소프트웨어:** 본 저장소는 **MIT 라이선스**([LICENSE](LICENSE)) 하에 공개된 **오픈소스(Open Source)** 프로젝트입니다. 누구나 자유롭게 저장소를 클론(Clone)하거나 포크(Fork)하여 개인 연주·합주·라이브 방송 환경에 맞게 수정·확장·자체 호스팅할 수 있습니다.
+- **기여 안내 (Contributing):** 버그 리포트, 기능 제안, Pull Request(PR) 기여를 환영합니다. PR이나 포크 시에는 개인 데이터베이스(`db.sqlite3`), 비밀 키가 포함된 `.env` 파일, 저작권이 있는 악보 파일(`media/`)이 절대 커밋되지 않도록 주의해 주세요.
+- **무보증 고지 (No Warranty):** 본 소프트웨어는 **"있는 그대로(AS IS)"** 제공되며, 상품성이나 특정 목적 적합성에 대한 명시적·묵시적 보증 없이 배포됩니다.
+- **서드파티 구성요소:** 프로젝트에서 사용하는 Django, PDF.js, Pillow, `pypdf`, `python-dotenv`, Google GenAI SDK 및 웹 폰트(Google Fonts, Pretendard)는 각 프로젝트의 오픈소스 라이선스를 따릅니다.
