@@ -55,7 +55,7 @@
                 {% if can_view_sheets and sheets %}
                 <span class="badge badge-sheet">악보 {{ sheets|length }}개</span>
                 {% endif %}
-                {% if not user.is_staff and not user.is_superuser and song.is_setlist %}
+                {% if not can_edit_playlist and song.is_setlist %}
                 <span class="badge badge-setlist-readonly">★ 셋리스트 선정됨</span>
                 {% endif %}
             </div>
@@ -77,7 +77,7 @@
             </button>
             {% endif %}
 
-            {% if user.is_staff or user.is_superuser %}
+            {% if can_edit_playlist %}
             <button
                 type="button"
                 class="btn {% if song.is_setlist %}btn-amber{% else %}btn-secondary{% endif %}"
@@ -103,7 +103,7 @@
             </button>
             {% endif %}
 
-            {% if user.is_staff or user.is_superuser %}
+            {% if can_edit_playlist %}
                 {% if sheets %}
                     {% if song.is_ai_scanned %}
                     <button type="button" id="ai-scan-sheet-btn" class="btn btn-emerald" disabled title="이미 AI 스캔이 완료된 곡입니다">
@@ -149,9 +149,9 @@
         </div>
 
         <div class="meta-tile">
-            <div class="meta-tile-label">연습 상태{% if user.is_staff or user.is_superuser %} (빠른 변경){% endif %}</div>
+            <div class="meta-tile-label">연습 상태{% if can_edit_playlist %} (빠른 변경){% endif %}</div>
             <div class="meta-tile-value">
-                {% if user.is_staff or user.is_superuser %}
+                {% if can_edit_playlist %}
                 <select class="status-quick-select" data-quick-status-url="{% url 'playlist:quick_status' song.pk %}" aria-label="연습 상태 변경">
                     {% for value, label in statuses %}
                     <option value="{{ value }}" {% if song.status == value %}selected{% endif %}>{{ label }}</option>
@@ -192,7 +192,7 @@
         </div>
         {% if song.memo %}
         <div class="memo-content">{{ song.memo|linkify_memo }}</div>
-        {% elif user.is_staff or user.is_superuser %}
+        {% elif can_edit_playlist %}
         <p class="memo-empty">아직 작성된 연주 메모가 없습니다. '수정' 버튼을 눌러 코드 진행이나 합주 포인트를 기록해 보세요.</p>
         {% else %}
         <p class="memo-empty">등록된 연주 메모가 없습니다.</p>
@@ -227,7 +227,7 @@
                 연주 모드 (전체화면 집중 보기)
             </button>
             {% endif %}
-            {% if user.is_staff or user.is_superuser %}
+            {% if can_edit_playlist %}
             <a href="#sheet-upload-section" class="btn btn-emerald btn-sm">+ 악보 추가</a>
             {% endif %}
         </div>
@@ -323,14 +323,14 @@
     {% else %}
         <div class="sheet-empty-viewer">
             <p style="margin: 0 0 8px; font-weight: 600; color: var(--text-primary);">등록된 악보가 아직 없습니다</p>
-            {% if user.is_staff or user.is_superuser %}
+            {% if can_edit_playlist %}
             <p style="margin: 0; font-size: 0.86rem;">아래 업로드 영역에 PDF 또는 이미지 악보(PNG, JPG, WEBP)를 드래그 앤 드롭하여 바로 추가하세요.</p>
             {% endif %}
         </div>
     {% endif %}
 </section>
 
-{% if user.is_staff or user.is_superuser %}
+{% if can_edit_playlist %}
 <!-- Direct Sheet Upload & Management Section (Admin Only) -->
 <section class="glass-card sheet-section" id="sheet-upload-section">
     <div class="section-header">
@@ -504,7 +504,7 @@
 </div>
 {% endif %}
 
-{% if user.is_staff or user.is_superuser %}
+{% if can_edit_playlist %}
 <!-- Delete Song Confirmation Modal (Admin Only) -->
 <div id="delete-song-backdrop" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-song-title">
     <div class="glass-card confirm-dialog">

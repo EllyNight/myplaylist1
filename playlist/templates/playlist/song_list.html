@@ -170,7 +170,7 @@
         </div>
     </div>
 
-    {% if user.is_staff or user.is_superuser %}
+    {% if can_edit_playlist %}
     <div class="bulk-select-bar" id="bulk-select-bar">
         <div class="bulk-select-left">
             <label class="bulk-select-all-label" for="select-all-visible">
@@ -191,7 +191,7 @@
 <!-- Song List / Card Grid Container -->
 <section
     id="songs-container"
-    class="songs-container view-list {% if user.is_staff or user.is_superuser %}is-admin-mode{% endif %} {% if is_live %}is-live-mode{% endif %}"
+    class="songs-container view-list {% if can_edit_playlist %}is-admin-mode{% endif %} {% if is_live %}is-live-mode{% endif %}"
     data-init-q="{{ initial_filters.q }}"
     data-init-genre="{{ initial_filters.genre }}"
     data-init-category="{{ initial_filters.category }}"
@@ -218,7 +218,7 @@
         data-updated="{{ song.updated_at|date:'U' }}"
     >
         <div class="song-row-top">
-            {% if user.is_staff or user.is_superuser %}
+            {% if can_edit_playlist %}
             <div class="song-check-wrap">
                 <input
                     type="checkbox"
@@ -230,7 +230,7 @@
             {% endif %}
 
             <div class="song-star-wrap">
-                {% if user.is_staff or user.is_superuser %}
+                {% if can_edit_playlist %}
                 <button
                     type="button"
                     class="star-btn {% if song.is_setlist %}active{% endif %}"
@@ -264,7 +264,7 @@
                 <span class="song-artist">{{ song.artist }}</span>
             </a>
 
-            {% if user.is_staff or user.is_superuser %}
+            {% if can_edit_playlist %}
             <a href="{% url 'playlist:song_edit' song.pk %}" class="song-edit-link" title="곡 수정" aria-label="{{ song.title }} 수정">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
@@ -331,7 +331,7 @@
     <button type="button" id="reset-filters-btn" class="btn btn-secondary">필터 초기화</button>
 </div>
 
-{% if user.is_staff or user.is_superuser %}
+{% if can_edit_playlist %}
 <!-- Floating Bulk Action Bar (Admin Only) -->
 <aside
     id="bulk-action-bar"

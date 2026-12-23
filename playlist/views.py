@@ -24,7 +24,7 @@ from .forms import SongForm, validate_uploaded_sheet
 from .models import ALLOWED_SHEET_EXTENSIONS, OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest
 from .services.chzzk import get_live_state, invalidate_chzzk_cache
 from .services.sheet_scanner import SheetScanError, get_gemini_api_key, scan_song_sheet
-from .utils import can_view_sheets
+from .utils import can_edit_playlist, can_manage_stream, can_view_sheets
 
 
 _STREAM_KEY_PLACEHOLDERS = {
@@ -34,12 +34,8 @@ _STREAM_KEY_PLACEHOLDERS = {
 }
 
 
-def _is_admin_user(user):
-    return bool(user and user.is_authenticated and (user.is_staff or user.is_superuser))
-
-
 def _is_stream_api_authorized(request):
-    if _is_admin_user(request.user):
+    if can_manage_stream(request.user):
         return True
     configured_key = (
         getattr(settings, 'STREAM_API_KEY', '')
@@ -61,15 +57,51 @@ def _is_ajax(request):
     )
 
 
+def stream_manager_required(view_func):
+    """최고 관리자(is_superuser) 전용 페이지: 비로그인은 로그인 페이지로 이동, 권한 부족 시 403 반환."""
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            if _is_ajax(request):
+                return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
+            return login_required(view_func)(request, *args, **kwargs)
+        if not can_manage_stream(request.user):
+            return JsonResponse({'ok': False, 'error': '최고 관리자 권한이 필요합니다.'}, status=403) if _is_ajax(request) else render(
+                request,
+                'playlist/login.html',
+                {'next': request.get_full_path(), 'permission_error': '최고 관리자 권한이 필요합니다.'},
+                status=403,
+            )
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped
+
+
+def stream_api_login_required(view_func):
+    """최고 관리자(is_superuser) 전용 JSON API: 미인증/권한 부족 시 403 JSON 반환."""
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
+        if not can_manage_stream(request.user):
+            return JsonResponse({'ok': False, 'error': '최고 관리자 권한이 필요합니다.'}, status=403)
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped
+
+
 def admin_login_required(view_func):
-    """로그인하지 않았으면 로그인 페이지로 이동, 일반(비관리자) 계정이면 403 반환."""
+    """로그인하지 않았으면 로그인 페이지로 이동, 편집 권한이 없으면 403 반환."""
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
         if not request.user.is_authenticated:
             return login_required(view_func)(request, *args, **kwargs)
-        if not _is_admin_user(request.user):
+        if not can_edit_playlist(request.user):
             return JsonResponse({'ok': False, 'error': '관리자 권한이 필요합니다.'}, status=403) if _is_ajax(request) else render(
-                request, 'playlist/login.html', {'next': request.get_full_path()}, status=403
+                request,
+                'playlist/login.html',
+                {'next': request.get_full_path(), 'permission_error': '관리자 권한이 필요합니다.'},
+                status=403,
             )
         return view_func(request, *args, **kwargs)
 
@@ -84,7 +116,7 @@ def ajax_or_login_required(view_func):
             if _is_ajax(request):
                 return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
             return login_required(view_func)(request, *args, **kwargs)
-        if not _is_admin_user(request.user):
+        if not can_edit_playlist(request.user):
             return JsonResponse({'ok': False, 'error': '관리자 권한이 필요합니다.'}, status=403)
         return view_func(request, *args, **kwargs)
 
@@ -97,7 +129,7 @@ def api_login_required(view_func):
     def _wrapped(request, *args, **kwargs):
         if not request.user.is_authenticated:
             return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=403)
-        if not _is_admin_user(request.user):
+        if not can_edit_playlist(request.user):
             return JsonResponse({'ok': False, 'error': '관리자 권한이 필요합니다.'}, status=403)
         return view_func(request, *args, **kwargs)
 
@@ -1032,10 +1064,10 @@ def api_requests_queue(request):
 _HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 
 
-@api_login_required
+@stream_api_login_required
 @require_POST
 def api_overlay_settings(request):
-    """OBS 오버레이 커스텀 설정 저장 API (관리자 로그인 필수, POST JSON)."""
+    """OBS 오버레이 커스텀 설정 저장 API (최고 관리자 로그인 필수, POST JSON)."""
     if request.content_type and 'application/json' in request.content_type:
         try:
             payload = json.loads(request.body.decode('utf-8'))
@@ -1107,15 +1139,10 @@ def api_overlay_settings(request):
     )
 
 
+@stream_api_login_required
 @require_POST
 def api_site_settings(request):
     """최상위 관리자(is_superuser) 전용 사이트 이름 변경 API."""
-    if not (request.user.is_authenticated and request.user.is_superuser):
-        return JsonResponse(
-            {'ok': False, 'error': '최상위 관리자(superuser) 권한이 필요합니다.'},
-            status=403,
-        )
-
     if request.content_type and 'application/json' in request.content_type:
         try:
             payload = json.loads(request.body.decode('utf-8'))
@@ -1288,10 +1315,10 @@ def api_requests_public_add(request):
     )
 
 
-@api_login_required
+@stream_api_login_required
 @require_POST
 def api_stream_settings(request):
-    """관리자 전용 치지직 방송 감지 및 신청곡 승인 모드 설정 API."""
+    """최고 관리자 전용 치지직 방송 감지 및 신청곡 승인 모드 설정 API."""
     if request.content_type and 'application/json' in request.content_type:
         try:
             payload = json.loads(request.body.decode('utf-8'))
@@ -1369,9 +1396,9 @@ def api_request_status(request, req_id):
     return JsonResponse({'ok': True, 'request': _serialize_song_request(req)})
 
 
-@admin_login_required
+@stream_manager_required
 def request_manage(request):
-    """방송용 신청곡 큐 관리 대시보드 (관리자 로그인 필수)."""
+    """방송용 신청곡 큐 관리 대시보드 (최고 관리자 로그인 필수)."""
     try:
         pending_requests = list(
             SongRequest.objects.select_related('song')

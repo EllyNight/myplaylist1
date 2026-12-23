@@ -1126,7 +1126,7 @@ class PlaylistAppTests(TestCase):
         )
         self.assertEqual(r_staff.status_code, 403)
         self.assertNotContains(self.client.get(reverse('playlist:song_list')), 'open-site-name-modal')
-        self.assertNotContains(self.client.get(reverse('playlist:request_manage')), 'open-site-name-modal')
+        self.assertEqual(self.client.get(reverse('playlist:request_manage')).status_code, 403)
 
         # Superuser sees edit UI, validates blank input (400), and updates site_name across pages
         self.client.force_login(self.admin_user)
@@ -1399,3 +1399,285 @@ class PlaylistAppTests(TestCase):
         qdata_after = self.client.get(queue_url).json()
         self.assertIn(manual_req['id'], [item['id'] for item in qdata_after['queue']])
         cache.clear()
+
+    def test_admin_user_add_and_profile_safety(self):
+        from playlist.models import UserProfile
+        from playlist.utils import can_view_sheets
+
+        # Superuser can add a user via Django Admin without IntegrityError 500
+        self.client.force_login(self.admin_user)
+        add_url = reverse('admin:auth_user_add')
+
+        r_get = self.client.get(add_url)
+        self.assertEqual(r_get.status_code, 200)
+        self.assertNotContains(r_get, 'profile-TOTAL_FORMS')
+
+        r_post = self.client.post(
+            add_url,
+            {
+                'username': 'new_member',
+                'usable_password': 'true',
+                'password1': 'StrongPass9876!',
+                'password2': 'StrongPass9876!',
+            },
+        )
+        self.assertEqual(r_post.status_code, 302)
+        new_user = User.objects.get(username='new_member')
+        self.assertEqual(UserProfile.objects.filter(user=new_user).count(), 1)
+        self.assertFalse(new_user.profile.is_sheet_approved)
+
+        # Change view displays UserProfileInline
+        change_url = reverse('admin:auth_user_change', args=[new_user.pk])
+        r_change = self.client.get(change_url)
+        self.assertEqual(r_change.status_code, 200)
+        self.assertContains(r_change, 'profile-TOTAL_FORMS')
+
+        # Legacy user without UserProfile does not cause 500 anywhere
+        song = Song.objects.create(number=1100, title='프로필 없는 곡', artist='테스터')
+        legacy = User.objects.create_user(username='legacy_user', password='legacy-password-123')
+        UserProfile.objects.filter(user=legacy).delete()
+        legacy = User.objects.get(pk=legacy.pk)
+        self.assertFalse(can_view_sheets(legacy))
+
+        self.client.force_login(legacy)
+        self.assertEqual(self.client.get(reverse('playlist:song_list')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('playlist:song_detail', args=[song.pk])).status_code, 200)
+
+        self.client.force_login(self.admin_user)
+        changelist_url = reverse('admin:auth_user_changelist')
+        self.assertEqual(self.client.get(changelist_url).status_code, 200)
+        self.assertEqual(self.client.get(reverse('admin:auth_user_change', args=[legacy.pk])).status_code, 200)
+
+        # Admin action approves sheet access safely (creates missing UserProfile)
+        r_action = self.client.post(
+            changelist_url,
+            {
+                'action': 'approve_sheet_access',
+                '_selected_action': [legacy.pk],
+            },
+            follow=True,
+        )
+        self.assertEqual(r_action.status_code, 200)
+        legacy.refresh_from_db()
+        self.assertTrue(legacy.profile.is_sheet_approved)
+
+        # Non-superuser is_staff cannot access User/SiteSetting/OverlaySetting/SongRequest admin
+        staff_user = User.objects.create_user(
+            username='staff_admin_check',
+            password='staff-password-123',
+            is_staff=True,
+            is_superuser=False,
+        )
+        self.client.force_login(staff_user)
+        for admin_url_name in (
+            'admin:auth_user_changelist',
+            'admin:playlist_sitesetting_changelist',
+            'admin:playlist_overlaysetting_changelist',
+            'admin:playlist_songrequest_changelist',
+        ):
+            self.assertEqual(self.client.get(reverse(admin_url_name)).status_code, 403)
+
+    @patch('playlist.views.scan_song_sheet', return_value={'bpm': 120, 'key': 'C'})
+    def test_four_tier_permission_matrix(self, mock_scan):
+        song = Song.objects.create(number=1200, title='권한 매트릭스 곡', artist='아티스트')
+        sheet = SheetMusic.objects.create(
+            song=song,
+            label='메인 악보',
+            file=SimpleUploadedFile('matrix_score.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf'),
+            order=1,
+        )
+        song_req = SongRequest.objects.create(
+            song=song,
+            song_title=song.title,
+            requester='시청자',
+            status=SongRequest.Status.WAITING,
+        )
+
+        staff_user = User.objects.create_user(
+            username='tier2_staff',
+            password='staff-password-123',
+            is_staff=True,
+            is_superuser=False,
+        )
+        approved_user = User.objects.create_user(
+            username='tier3_approved',
+            password='approved-password-123',
+            is_staff=False,
+            is_superuser=False,
+        )
+        approved_user.profile.is_sheet_approved = True
+        approved_user.profile.save(update_fields=['is_sheet_approved'])
+        unapproved_user = User.objects.create_user(
+            username='tier4_unapproved',
+            password='unapproved-password-123',
+            is_staff=False,
+            is_superuser=False,
+        )
+
+        manage_url = reverse('playlist:request_manage')
+        overlay_api = reverse('playlist:api_overlay_settings')
+        stream_api = reverse('playlist:api_stream_settings')
+        site_api = reverse('playlist:api_site_settings')
+        req_add_api = reverse('playlist:api_requests_add')
+        req_status_api = reverse('playlist:api_request_status', args=[song_req.pk])
+        sheet_url = reverse('playlist:sheet_file', args=[sheet.pk])
+        create_url = reverse('playlist:song_create')
+        edit_url = reverse('playlist:song_edit', args=[song.pk])
+        delete_url = reverse('playlist:song_delete', args=[song.pk])
+        bulk_url = reverse('playlist:bulk_update_songs')
+        upload_url = reverse('playlist:sheet_upload', args=[song.pk])
+        sheet_del_url = reverse('playlist:sheet_delete', args=[sheet.pk])
+        scan_url = reverse('playlist:scan_song_sheet', args=[song.pk])
+        bulk_scan_url = reverse('playlist:bulk_scan_songs')
+        list_url = reverse('playlist:song_list')
+        detail_url = reverse('playlist:song_detail', args=[song.pk])
+
+        # --- Tier 1: Superuser ---
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(manage_url).status_code, 200)
+        self.assertEqual(
+            self.client.post(overlay_api, data=json.dumps({'font_size': 16}), content_type='application/json').status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(stream_api, data=json.dumps({'manual_live_override': False}), content_type='application/json').status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(site_api, data=json.dumps({'site_name': 'My Playlist'}), content_type='application/json').status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(req_add_api, data=json.dumps({'requester': 'SU', 'query': song.title}), content_type='application/json').status_code,
+            201,
+        )
+        self.assertEqual(
+            self.client.post(req_status_api, data=json.dumps({'status': 'PLAYING'}), content_type='application/json').status_code,
+            200,
+        )
+        su_list = self.client.get(list_url)
+        self.assertContains(su_list, '신청곡 관리')
+        self.assertContains(su_list, '새 곡 추가')
+        self.assertContains(su_list, 'open-site-name-modal')
+        su_sheet = self.client.get(sheet_url)
+        self.assertEqual(su_sheet.status_code, 200)
+        su_sheet.close()
+
+        # --- Tier 2: Staff (non-superuser) ---
+        self.client.force_login(staff_user)
+        self.assertEqual(self.client.get(manage_url).status_code, 403)
+        for api_url, payload in (
+            (overlay_api, {'font_size': 18}),
+            (stream_api, {'manual_live_override': True}),
+            (site_api, {'site_name': 'Nope'}),
+            (req_add_api, {'requester': 'Staff', 'query': song.title}),
+            (req_status_api, {'status': 'DONE'}),
+        ):
+            self.assertEqual(
+                self.client.post(api_url, data=json.dumps(payload), content_type='application/json').status_code,
+                403,
+            )
+
+        self.assertEqual(self.client.get(create_url).status_code, 200)
+        self.assertEqual(self.client.get(edit_url).status_code, 200)
+        self.assertEqual(self.client.get(delete_url).status_code, 200)
+        self.assertEqual(
+            self.client.post(
+                bulk_url,
+                data=json.dumps({'song_ids': [song.pk], 'genre': Song.Genre.POP}),
+                content_type='application/json',
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(reverse('playlist:toggle_setlist', args=[song.pk]), HTTP_X_REQUESTED_WITH='XMLHttpRequest').status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse('playlist:quick_status', args=[song.pk]),
+                data=json.dumps({'status': Song.Status.READY}),
+                content_type='application/json',
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                upload_url,
+                {'files': [SimpleUploadedFile('staff_add.png', b'\x89PNG\r\n\x1a\n', content_type='image/png')]},
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(scan_url, HTTP_X_REQUESTED_WITH='XMLHttpRequest').status_code,
+            200,
+        )
+        self.assertEqual(mock_scan.call_count, 1)
+        staff_sheet = self.client.get(sheet_url)
+        self.assertEqual(staff_sheet.status_code, 200)
+        staff_sheet.close()
+
+        staff_list = self.client.get(list_url)
+        self.assertNotContains(staff_list, '신청곡 관리')
+        self.assertNotContains(staff_list, 'open-site-name-modal')
+        self.assertContains(staff_list, '새 곡 추가')
+        self.assertContains(staff_list, 'bulk-action-bar')
+
+        staff_detail = self.client.get(detail_url)
+        self.assertContains(staff_detail, 'sheet-upload-section')
+        self.assertContains(staff_detail, 'ai-scan-sheet-btn')
+        self.assertContains(staff_detail, 'open-delete-song-modal')
+        self.assertContains(staff_detail, '연주 모드')
+
+        # --- Tier 3: Approved regular user ---
+        self.client.force_login(approved_user)
+        for url in (manage_url, create_url, edit_url, delete_url):
+            self.assertEqual(self.client.get(url).status_code, 403)
+        for api_url in (overlay_api, stream_api, site_api, bulk_url, upload_url, sheet_del_url, scan_url, bulk_scan_url):
+            self.assertEqual(
+                self.client.post(api_url, data=json.dumps({}), content_type='application/json', HTTP_X_REQUESTED_WITH='XMLHttpRequest').status_code,
+                403,
+            )
+
+        app_sheet = self.client.get(sheet_url)
+        self.assertEqual(app_sheet.status_code, 200)
+        app_sheet.close()
+
+        app_list = self.client.get(list_url)
+        self.assertNotContains(app_list, '신청곡 관리')
+        self.assertNotContains(app_list, '새 곡 추가')
+        self.assertNotContains(app_list, 'open-site-name-modal')
+        self.assertNotContains(app_list, 'bulk-action-bar')
+        self.assertNotContains(app_list, 'song-select-cb')
+        self.assertContains(app_list, '악보 보유 곡')
+
+        app_detail = self.client.get(detail_url)
+        self.assertContains(app_detail, '인라인 악보 뷰어')
+        self.assertContains(app_detail, '연주 모드')
+        self.assertContains(app_detail, 'performance-modal')
+        self.assertContains(app_detail, '다운로드')
+        self.assertNotContains(app_detail, 'sheet-upload-section')
+        self.assertNotContains(app_detail, 'ai-scan-sheet-btn')
+        self.assertNotContains(app_detail, 'open-delete-song-modal')
+        self.assertNotContains(app_detail, edit_url)
+
+        # --- Tier 4a: Unapproved regular user ---
+        self.client.force_login(unapproved_user)
+        self.assertEqual(self.client.get(sheet_url).status_code, 404)
+        unapp_detail = self.client.get(detail_url)
+        self.assertNotContains(unapp_detail, '인라인 악보 뷰어')
+        self.assertNotContains(unapp_detail, '연주 모드')
+        self.assertNotContains(unapp_detail, 'performance-modal')
+        self.assertNotContains(unapp_detail, '/sheets/')
+
+        # --- Tier 4b: Anonymous visitor ---
+        self.client.logout()
+        self.assertEqual(self.client.get(sheet_url).status_code, 404)
+        anon_detail = self.client.get(detail_url)
+        self.assertNotContains(anon_detail, '인라인 악보 뷰어')
+        self.assertNotContains(anon_detail, '연주 모드')
+        self.assertNotContains(anon_detail, 'performance-modal')
+        self.assertNotContains(anon_detail, '/sheets/')

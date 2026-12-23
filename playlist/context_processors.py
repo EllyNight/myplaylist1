@@ -1,12 +1,15 @@
 from .models import SiteSetting
 from .services.chzzk import get_live_state
-from .utils import can_view_sheets
+from .utils import can_edit_playlist, can_manage_stream, can_view_sheets
 
 
 def sheet_permissions(request):
-    """모든 템플릿에 악보 열람 권한 플래그(can_view_sheets)를 일관되게 전달합니다."""
+    """모든 템플릿에 4단계 권한 플래그를 일관되게 전달합니다."""
+    user = getattr(request, 'user', None)
     return {
-        'can_view_sheets': can_view_sheets(getattr(request, 'user', None)),
+        'can_manage_stream': can_manage_stream(user),
+        'can_edit_playlist': can_edit_playlist(user),
+        'can_view_sheets': can_view_sheets(user),
     }
 
 

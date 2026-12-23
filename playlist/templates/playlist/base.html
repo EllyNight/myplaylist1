@@ -51,7 +51,7 @@
                         <span class="brand-subtitle">{% if can_view_sheets %}Studio Archive &amp; Sheet Vault{% else %}Studio Music Archive{% endif %}</span>
                     </span>
                 </a>
-                {% if user.is_authenticated and user.is_superuser %}
+                {% if can_manage_stream %}
                 <button
                     type="button"
                     id="open-site-name-modal"
@@ -76,8 +76,10 @@
                     aria-label="테마 전환"
                 >☀️</button>
                 {% if user.is_authenticated %}
-                    {% if user.is_staff or user.is_superuser %}
+                    {% if can_manage_stream %}
                     <a href="{% url 'playlist:request_manage' %}" class="btn btn-secondary">신청곡 관리</a>
+                    {% endif %}
+                    {% if can_edit_playlist %}
                     <a href="{% url 'playlist:song_create' %}" class="btn btn-primary">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
                             <line x1="12" y1="5" x2="12" y2="19"/>
@@ -133,7 +135,7 @@
         </div>
     </footer>
 
-    {% if user.is_authenticated and user.is_superuser %}
+    {% if can_manage_stream %}
     <div id="site-name-modal" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="site-name-modal-title">
         <div class="glass-card confirm-dialog">
             <h3 id="site-name-modal-title">사이트 이름 변경</h3>
