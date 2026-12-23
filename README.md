@@ -30,7 +30,6 @@ flowchart TD
     Admin["관리자 (is_staff/is_superuser)"] --> Router
 
     Router -->|"/"| PlaylistUrls["playlist/urls.py"]
-    Router -->|"/blog/"| BlogUrls["blog/urls.py (기존 앱 유지)"]
     Router -->|"/{DJANGO_ADMIN_URL}"| DjangoAdmin["Django Admin (Song, SheetMusicInline, UserProfileInline, SongRequest / 기본 /admin/ 비활성화)"]
 
     PlaylistUrls --> PublicViews["공개 뷰: song_list, song_detail, request_overlay, API 조회"]
@@ -73,48 +72,47 @@ work5/
 ├── media/                            # 업로드된 악보 PDF/이미지 저장소 (Git 제외)
 ├── django_project/
 │   ├── settings.py                   # 앱 등록, ko-kr/Asia/Seoul, DEBUG/SECRET_KEY 환경변수, STATIC/MEDIA, LOGIN 리다이렉트
-│   ├── urls.py                       # 루트(/ → playlist), /blog/, /{DJANGO_ADMIN_URL}, /media/ 직접 공개 서빙 차단
+│   ├── urls.py                       # 루트(/ → playlist), /{DJANGO_ADMIN_URL}, /media/ 직접 공개 서빙 차단
 │   ├── wsgi.py                       # WSGI 배포 진입점
 │   └── asgi.py                       # ASGI 진입점
-├── playlist/
-│   ├── apps.py                       # PlaylistConfig ('Piano/Band Playlist')
-│   ├── models.py                     # Song, SheetMusic, UserProfile, SongRequest, OverlaySetting 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
-│   ├── forms.py                      # SongForm, SheetMusicUpdateForm, validate_uploaded_sheet 헬퍼
-│   ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, CustomUserAdmin(UserProfileInline), UserProfileAdmin, SongRequestAdmin, OverlaySettingAdmin
-│   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
-│   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-│   ├── utils.py                      # can_view_sheets(user) 악보 열람 권한 통합 헬퍼
-│   ├── context_processors.py         # 전 템플릿 can_view_sheets 컨텍스트 프로세서
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이 설정 테스트 (20개)
-│   ├── services/
-│   │   ├── __init__.py
-│   │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
-│   ├── templatetags/
-│   │   ├── __init__.py
-│   │   └── playlist_extras.py        # linkify_memo XSS 안전 URL 자동 하이퍼링크 필터
-│   ├── migrations/
-│   │   ├── 0001_initial.py           # Song, SheetMusic 초기 마이그레이션
-│   │   ├── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
-│   │   ├── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
-│   │   ├── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
-│   │   ├── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
-│   │   ├── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
-│   │   └── 0007_overlaysetting.py        # OBS 오버레이 커스텀 설정(OverlaySetting) 추가
-│   ├── management/commands/
-│   │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
-│   ├── templates/playlist/
-│   │   ├── base.html                 # 공통 다크 스튜디오 헤더/네비게이션/토스트
-│   │   ├── login.html                # 관리자 로그인 페이지 (글래스모피즘 카드)
-│   │   ├── song_list.html            # 메인 플레이리스트 (통계 바, 필터, 리스트/카드, 일괄 편집 바)
-│   │   ├── song_detail.html          # 곡 상세, 메모 자동 링크, PDF.js 뷰어, 라이트박스, 연주 모드, 악보 관리
-│   │   ├── song_form.html            # 곡 등록/수정 폼 + 드래그 앤 드롭 업로드 + 등록 악보 일괄 관리
-│   │   ├── song_confirm_delete.html  # 곡 삭제 확인 페이지
-│   │   ├── request_manage.html       # 방송용 신청곡 큐 관리 대시보드 (관리자 전용)
-│   │   └── request_overlay.html      # OBS 브라우저 소스용 투명 신청곡 오버레이 (5초 자동 갱신)
-│   └── static/playlist/
-│       ├── css/style.css             # 다크 모드 테마, 글래스모피즘, 반응형 레이아웃
-│       └── js/app.js                 # 실시간 필터, 일괄 선택/Shift+클릭, PDF.js 뷰어, 라이트박스/연주 모드, AJAX
-└── blog/                             # 기존 Django 블로그 앱 (/blog/ 경로로 충돌 없이 유지)
+└── playlist/
+    ├── apps.py                       # PlaylistConfig ('Piano/Band Playlist')
+    ├── models.py                     # Song, SheetMusic, UserProfile, SongRequest, OverlaySetting 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
+    ├── forms.py                      # SongForm, SheetMusicUpdateForm, validate_uploaded_sheet 헬퍼
+    ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, CustomUserAdmin(UserProfileInline), UserProfileAdmin, SongRequestAdmin, OverlaySettingAdmin
+    ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
+    ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
+    ├── utils.py                      # can_view_sheets(user) 악보 열람 권한 통합 헬퍼
+    ├── context_processors.py         # 전 템플릿 can_view_sheets 컨텍스트 프로세서
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이 설정 테스트 (20개)
+    ├── services/
+    │   ├── __init__.py
+    │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
+    ├── templatetags/
+    │   ├── __init__.py
+    │   └── playlist_extras.py        # linkify_memo XSS 안전 URL 자동 하이퍼링크 필터
+    ├── migrations/
+    │   ├── 0001_initial.py           # Song, SheetMusic 초기 마이그레이션
+    │   ├── 0002_alter_sheetmusic_file.py # validate_sheet_file 커스텀 검증기 적용
+    │   ├── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
+    │   ├── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
+    │   ├── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
+    │   ├── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
+    │   └── 0007_overlaysetting.py        # OBS 오버레이 커스텀 설정(OverlaySetting) 추가
+    ├── management/commands/
+    │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
+    ├── templates/playlist/
+    │   ├── base.html                 # 공통 다크 스튜디오 헤더/네비게이션/토스트
+    │   ├── login.html                # 관리자 로그인 페이지 (글래스모피즘 카드)
+    │   ├── song_list.html            # 메인 플레이리스트 (통계 바, 필터, 리스트/카드, 일괄 편집 바)
+    │   ├── song_detail.html          # 곡 상세, 메모 자동 링크, PDF.js 뷰어, 라이트박스, 연주 모드, 악보 관리
+    │   ├── song_form.html            # 곡 등록/수정 폼 + 드래그 앤 드롭 업로드 + 등록 악보 일괄 관리
+    │   ├── song_confirm_delete.html  # 곡 삭제 확인 페이지
+    │   ├── request_manage.html       # 방송용 신청곡 큐 관리 대시보드 (관리자 전용)
+    │   └── request_overlay.html      # OBS 브라우저 소스용 투명 신청곡 오버레이 (5초 자동 갱신)
+    └── static/playlist/
+        ├── css/style.css             # 다크 모드 테마, 글래스모피즘, 반응형 레이아웃
+        └── js/app.js                 # 실시간 필터, 일괄 선택/Shift+클릭, PDF.js 뷰어, 라이트박스/연주 모드, AJAX
 ```
 
 ---
@@ -219,7 +217,6 @@ erDiagram
 | `/song/<pk>/sheets/bulk-delete/` | POST | `sheet_bulk_delete` (`playlist:sheet_bulk_delete`) | 관리자(AJAX 403) | 선택한 여러 악보의 실제 파일과 DB 레코드 일괄 삭제 |
 | `/sheet/<sheet_id>/update/` | POST | `sheet_update` (`playlist:sheet_update`) | 관리자(AJAX 403) | 개별 악보 라벨·표시 순서 수정 |
 | `/sheet/<sheet_id>/delete/` | POST | `sheet_delete` (`playlist:sheet_delete`) | 관리자(AJAX 403) | 개별 악보 파일 및 DB 레코드 삭제 |
-| `/blog/` | GET | `blog.urls` | 공개 | 기존 블로그 앱 유지 |
 | `/{ADMIN_URL}` | GET/POST | `admin.site.urls` | 관리자 | 숨겨진 Django 관리자 페이지 (기본 `'studio-manage-admin/'`, 기존 `/admin/`은 `404` 차단) |
 
 > 악보 업로드·수정·삭제나 곡 일괄 변경이 발생하면 `Song.updated_at`을 갱신하여 메인 페이지의 **최근 수정순** 정렬에 즉시 반영됩니다.

@@ -20,7 +20,6 @@ from django.urls import path, include
 
 urlpatterns = [
     path(settings.ADMIN_URL, admin.site.urls),
-    path('blog/', include('blog.urls')),
     path('', include('playlist.urls')),
 ]
 # 보안 정책: 악보 파일(/media/...) 직접 URL 노출 금지.
