@@ -40,7 +40,7 @@ flowchart TD
     PlaylistUrls --> Guard["권한 계층: @admin_login_required / @ajax_or_login_required / @api_login_required / X-API-Key"]
 
     Guard --> AdminViews["편집·일괄·악보·AI 스캔·신청곡 관리 뷰 (playlist/views.py)"]
-    PublicViews --> ORM["Django ORM (Song, SheetMusic, UserProfile, SongRequest)"]
+    PublicViews --> ORM["Django ORM (Song, SheetMusic, UserProfile, SongRequest, OverlaySetting)"]
     AdminViews --> ORM
     SheetStream --> ORM
     ORM --> DB[("SQLite (db.sqlite3)")]
@@ -78,14 +78,14 @@ work5/
 │   └── asgi.py                       # ASGI 진입점
 ├── playlist/
 │   ├── apps.py                       # PlaylistConfig ('Piano/Band Playlist')
-│   ├── models.py                     # Song, SheetMusic, UserProfile, SongRequest 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
+│   ├── models.py                     # Song, SheetMusic, UserProfile, SongRequest, OverlaySetting 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
 │   ├── forms.py                      # SongForm, SheetMusicUpdateForm, validate_uploaded_sheet 헬퍼
-│   ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, CustomUserAdmin(UserProfileInline), UserProfileAdmin, SongRequestAdmin
+│   ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, CustomUserAdmin(UserProfileInline), UserProfileAdmin, SongRequestAdmin, OverlaySettingAdmin
 │   ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
 │   ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
 │   ├── utils.py                      # can_view_sheets(user) 악보 열람 권한 통합 헬퍼
 │   ├── context_processors.py         # 전 템플릿 can_view_sheets 컨텍스트 프로세서
-│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API 테스트 (19개)
+│   ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이 설정 테스트 (20개)
 │   ├── services/
 │   │   ├── __init__.py
 │   │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
@@ -98,7 +98,8 @@ work5/
 │   │   ├── 0003_alter_song_category.py   # Piano/Band/Vocal 중복 카테고리 조합 확장
 │   │   ├── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
 │   │   ├── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
-│   │   └── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
+│   │   ├── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
+│   │   └── 0007_overlaysetting.py        # OBS 오버레이 커스텀 설정(OverlaySetting) 추가
 │   ├── management/commands/
 │   │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
 │   ├── templates/playlist/
@@ -166,6 +167,18 @@ erDiagram
         CharField status "WAITING | PLAYING | DONE | SKIPPED"
         DateTimeField created_at "신청 일시"
     }
+    OverlaySetting {
+        BigAutoField id PK
+        CharField position "top-left | top-right | bottom-left | bottom-right"
+        IntegerField margin_x "좌우 여백 px (기본 24)"
+        IntegerField margin_y "상하 여백 px (기본 24)"
+        CharField accent_color "강조색 #RRGGBB (기본 #38bdf8)"
+        CharField text_color "글자색 #RRGGBB (기본 #ffffff)"
+        CharField bg_color "배경색 #RRGGBB (기본 #0f172a)"
+        IntegerField bg_opacity "배경 불투명도 0~100% (기본 70)"
+        IntegerField font_size "기본 글자 크기 px (기본 16)"
+        IntegerField max_items "대기열 최대 표시 곡 수 (기본 5)"
+    }
 ```
 
 - **`SheetMusic` 파일 판별 메서드 및 보호 서빙 (`playlist/models.py`, `playlist/views.py`):**
@@ -191,11 +204,12 @@ erDiagram
 | `/song/<pk>/delete/` | GET/POST | `song_delete` (`playlist:song_delete`) | 관리자 | 곡 및 연결된 모든 악보 파일/레코드 영구 삭제 |
 | `/sheets/<sheet_id>/file/` | GET | `sheet_file` (`playlist:sheet_file`) | 승인/스태프 (`404` 은닉) | 보호된 악보 파일 스트리밍 (`FileResponse`, `?download=1` 첨부 다운로드, 미승인 시 `Http404`) |
 | `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (상위 10곡, 악보 정보 미포함 JSON) |
-| `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING` 신청곡 큐 JSON |
+| `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING` 신청곡 큐 + `settings`(OBS 오버레이 설정) JSON |
 | `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 관리자 | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
 | `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 관리자 | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING`) |
-| `/requests/manage/` | GET | `request_manage` (`playlist:request_manage`) | 관리자 | 방송용 신청곡 큐 관리 대시보드 |
-| `/overlay/requests/` | GET | `request_overlay` (`playlist:request_overlay`) | 공개 | OBS 브라우저 소스용 투명 오버레이 (5초 자동 갱신) |
+| `/api/overlay/settings/` | POST | `api_overlay_settings` (`playlist:api_overlay_settings`) | 관리자(항상 403) | OBS 오버레이 위치·여백·색상·투명도·글자 크기·표시 곡 수 검증/저장 |
+| `/requests/manage/` | GET | `request_manage` (`playlist:request_manage`) | 관리자 | 방송용 신청곡 큐 관리 대시보드 + OBS 오버레이 커스텀·실시간 미리보기 |
+| `/overlay/requests/` | GET | `request_overlay` (`playlist:request_overlay`) | 공개 | OBS 브라우저 소스용 투명 오버레이 (5초 폴링으로 대기열·스타일 동적 갱신) |
 | `/songs/bulk-update/` | POST | `bulk_update_songs` (`playlist:bulk_update_songs`) | 관리자(AJAX 403) | 선택 곡의 `status`/`category`/`genre`/`is_setlist`를 ORM `.update()`로 일괄 갱신 + 최신 `stats` JSON 반환 |
 | `/song/<pk>/toggle-setlist/` | POST | `toggle_setlist` (`playlist:toggle_setlist`) | 관리자(항상 403) | 셋리스트 별표 토글 후 `is_setlist`, `setlist_count` JSON 반환 |
 | `/song/<pk>/quick-status/` | POST | `quick_status` (`playlist:quick_status`) | 관리자(항상 403) | 곡 상세에서 연습 상태 즉시 변경 JSON 반환 |
@@ -225,7 +239,7 @@ erDiagram
 3. **`@ajax_or_login_required`** (`bulk_update_songs`, `sheet_upload`, `sheet_update`, `sheet_delete`, `sheet_bulk_delete`)
    - 비로그인 AJAX 요청 또는 비관리자 계정의 요청이면 HTML 리다이렉트 대신 **`403 JsonResponse`**를 반환합니다.
    - 비로그인 일반 브라우저 POST 요청은 `/login/`으로 리다이렉트합니다.
-4. **`@api_login_required`** (`toggle_setlist`, `quick_status`, `scan_song_sheet_view`, `bulk_scan_songs`)
+4. **`@api_login_required`** (`toggle_setlist`, `quick_status`, `scan_song_sheet_view`, `bulk_scan_songs`, `api_overlay_settings`)
    - 순수 Fetch/AJAX 전용 엔드포인트로, 헤더 유무와 관계없이 비로그인·비관리자 요청에 항상 **`403 JSON`**을 반환합니다.
 5. **`_is_stream_api_authorized`** (`api_requests_add`, `api_request_status`)
    - 방송 신청곡 쓰기·상태 변경 API는 요청 헤더 `X-API-Key`가 `STREAM_API_KEY`와 일치하거나 관리자 세션 로그인 상태일 때만 허용합니다.
@@ -328,7 +342,7 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 19개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 20개 항목을 검증합니다.
 1. `seed_songs` 151곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -348,6 +362,7 @@ python manage.py test playlist -v 2
 17. 곡 장르(`KPOP`/`JPOP`/`POP`/`OTHER`/`UNSET`) 폼·상세 표시, GET 조합 필터 및 일괄 장르 변경 검증
 18. 악보 승인제(`UserProfile.is_sheet_approved`) 완전 은닉, `/sheets/<id>/file/` `404` 차단 및 보호 스트리밍 검증
 19. 방송 신청곡 JSON API 4종(`X-API-Key` 인증, 악보 정보 미노출, 자동 매칭), 관리 대시보드 및 투명 OBS 오버레이 검증
+20. OBS 오버레이 커스텀 설정(`OverlaySetting.get_solo()`, `/api/overlay/settings/` 권한·유효성 검증, `/api/requests/queue/` 연동, 미리보기 및 동적 스타일 렌더링) 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

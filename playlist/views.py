@@ -3,6 +3,7 @@ import hmac
 import json
 import mimetypes
 import os
+import re
 
 from django.conf import settings
 from django.contrib import messages
@@ -16,7 +17,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .forms import SongForm, validate_uploaded_sheet
-from .models import ALLOWED_SHEET_EXTENSIONS, SheetMusic, Song, SongRequest
+from .models import ALLOWED_SHEET_EXTENSIONS, OverlaySetting, SheetMusic, Song, SongRequest
 from .services.sheet_scanner import SheetScanError, get_gemini_api_key, scan_song_sheet
 from .utils import can_view_sheets
 
@@ -1018,6 +1019,85 @@ def api_requests_queue(request):
             'playing': playing,
             'waiting': waiting,
             'queue': [*playing, *waiting],
+            'settings': OverlaySetting.get_solo().to_dict(),
+        }
+    )
+
+
+_HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+@api_login_required
+@require_POST
+def api_overlay_settings(request):
+    """OBS 오버레이 커스텀 설정 저장 API (관리자 로그인 필수, POST JSON)."""
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'ok': False, 'error': 'JSON 객체 형식이어야 합니다.'}, status=400)
+    else:
+        payload = request.POST
+
+    setting = OverlaySetting.get_solo()
+    valid_positions = dict(OverlaySetting.Position.choices)
+
+    if 'position' in payload:
+        pos = str(payload.get('position') or '').strip()
+        if pos not in valid_positions:
+            return JsonResponse({'ok': False, 'error': '유효하지 않은 오버레이 위치입니다.'}, status=400)
+        setting.position = pos
+
+    def _parse_int(field_name, min_val, max_val, label):
+        if field_name not in payload:
+            return getattr(setting, field_name), None
+        raw = payload.get(field_name)
+        if isinstance(raw, bool) or raw is None or str(raw).strip() == '':
+            return None, f'{label} 값이 올바르지 않습니다.'
+        try:
+            val = int(raw)
+        except (TypeError, ValueError):
+            return None, f'{label} 값은 정수여야 합니다.'
+        if val < min_val or val > max_val:
+            return None, f'{label} 값은 {min_val}~{max_val} 범위여야 합니다.'
+        return val, None
+
+    int_specs = [
+        ('margin_x', 0, 300, '좌우 여백'),
+        ('margin_y', 0, 300, '상하 여백'),
+        ('bg_opacity', 0, 100, '배경 불투명도'),
+        ('font_size', 12, 28, '글자 크기'),
+        ('max_items', 1, 10, '대기열 최대 표시 곡 수'),
+    ]
+    for field_name, min_val, max_val, label in int_specs:
+        parsed, err = _parse_int(field_name, min_val, max_val, label)
+        if err:
+            return JsonResponse({'ok': False, 'error': err}, status=400)
+        setattr(setting, field_name, parsed)
+
+    color_specs = [
+        ('accent_color', '강조색'),
+        ('text_color', '글자색'),
+        ('bg_color', '배경색'),
+    ]
+    for field_name, label in color_specs:
+        if field_name in payload:
+            color = str(payload.get(field_name) or '').strip()
+            if not _HEX_COLOR_RE.match(color):
+                return JsonResponse(
+                    {'ok': False, 'error': f'{label}은(는) #RRGGBB 형식이어야 합니다.'},
+                    status=400,
+                )
+            setattr(setting, field_name, color.lower())
+
+    setting.save()
+    return JsonResponse(
+        {
+            'ok': True,
+            'settings': setting.to_dict(),
+            'message': 'OBS 오버레이 설정이 저장되었습니다.',
         }
     )
 
@@ -1109,10 +1189,16 @@ def request_manage(request):
             'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
             'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
         },
+        'overlay_settings': OverlaySetting.get_solo().to_dict(),
+        'overlay_url': request.build_absolute_uri(reverse('playlist:request_overlay')),
     }
     return render(request, 'playlist/request_manage.html', context)
 
 
 def request_overlay(request):
     """OBS 브라우저 소스용 투명 신청곡 대기열 오버레이."""
-    return render(request, 'playlist/request_overlay.html')
+    return render(
+        request,
+        'playlist/request_overlay.html',
+        {'overlay_settings': OverlaySetting.get_solo().to_dict()},
+    )

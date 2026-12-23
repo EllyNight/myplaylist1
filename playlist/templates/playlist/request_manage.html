@@ -41,6 +41,133 @@
     </div>
 </section>
 
+<!-- OBS Overlay Customizer Panel -->
+<section class="glass-card sheet-section" id="overlay-customizer-section">
+    {{ overlay_settings|json_script:"overlay-settings-data" }}
+    <div class="overlay-customizer-header">
+        <div>
+            <h2 class="section-title" style="margin: 0;">🎨 OBS 오버레이 커스텀</h2>
+            <p class="overlay-customizer-sub">색상·위치·크기를 바꾸면 미리보기에 즉시 반영되며, 저장 후 최대 5초 안에 OBS 화면에 자동 적용됩니다.</p>
+        </div>
+        <div class="overlay-url-bar">
+            <input type="text" id="overlay-url-input" class="form-input form-input-sm overlay-url-input" value="{{ overlay_url }}" readonly aria-label="OBS 오버레이 URL">
+            <button type="button" id="overlay-copy-url-btn" class="btn btn-secondary btn-sm">OBS URL 복사</button>
+        </div>
+    </div>
+
+    <div class="overlay-customizer-grid">
+        <div class="overlay-controls">
+            <div class="overlay-control-group">
+                <label class="overlay-control-label">화면 위치</label>
+                <div class="overlay-pos-grid" role="radiogroup" aria-label="오버레이 위치 선택">
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="top-left">↖ 좌측 상단</button>
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="top-right">↗ 우측 상단</button>
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="bottom-left">↙ 좌측 하단</button>
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="bottom-right">↘ 우측 하단</button>
+                </div>
+            </div>
+
+            <div class="overlay-range-grid">
+                <label class="overlay-range-row">
+                    <span class="overlay-range-head">
+                        <span>좌우 여백</span>
+                        <strong id="overlay-margin-x-val">24px</strong>
+                    </span>
+                    <input type="range" id="overlay-margin-x" min="0" max="200" step="2" value="24">
+                </label>
+                <label class="overlay-range-row">
+                    <span class="overlay-range-head">
+                        <span>상하 여백</span>
+                        <strong id="overlay-margin-y-val">24px</strong>
+                    </span>
+                    <input type="range" id="overlay-margin-y" min="0" max="200" step="2" value="24">
+                </label>
+            </div>
+
+            <div class="overlay-control-group">
+                <label class="overlay-control-label">색상 설정</label>
+                <div class="overlay-color-row">
+                    <label class="overlay-color-chip">
+                        <input type="color" id="overlay-accent-color" value="#38bdf8">
+                        <span class="overlay-color-meta">
+                            <span>강조색</span>
+                            <code id="overlay-accent-color-hex">#38bdf8</code>
+                        </span>
+                    </label>
+                    <label class="overlay-color-chip">
+                        <input type="color" id="overlay-text-color" value="#ffffff">
+                        <span class="overlay-color-meta">
+                            <span>글자색</span>
+                            <code id="overlay-text-color-hex">#ffffff</code>
+                        </span>
+                    </label>
+                    <label class="overlay-color-chip">
+                        <input type="color" id="overlay-bg-color" value="#0f172a">
+                        <span class="overlay-color-meta">
+                            <span>배경색</span>
+                            <code id="overlay-bg-color-hex">#0f172a</code>
+                        </span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="overlay-range-grid">
+                <label class="overlay-range-row">
+                    <span class="overlay-range-head">
+                        <span>배경 불투명도</span>
+                        <strong id="overlay-bg-opacity-val">70%</strong>
+                    </span>
+                    <input type="range" id="overlay-bg-opacity" min="0" max="100" step="1" value="70">
+                </label>
+                <label class="overlay-range-row">
+                    <span class="overlay-range-head">
+                        <span>기본 글자 크기</span>
+                        <strong id="overlay-font-size-val">16px</strong>
+                    </span>
+                    <input type="range" id="overlay-font-size" min="12" max="28" step="1" value="16">
+                </label>
+            </div>
+
+            <div class="overlay-control-group overlay-inline-select">
+                <label class="overlay-control-label" for="overlay-max-items">대기열 최대 표시 곡 수</label>
+                <select id="overlay-max-items" class="form-select form-input-sm" style="max-width: 120px;">
+                    <option value="1">1곡</option>
+                    <option value="2">2곡</option>
+                    <option value="3">3곡</option>
+                    <option value="4">4곡</option>
+                    <option value="5">5곡</option>
+                    <option value="6">6곡</option>
+                    <option value="7">7곡</option>
+                    <option value="8">8곡</option>
+                    <option value="9">9곡</option>
+                    <option value="10">10곡</option>
+                </select>
+            </div>
+
+            <div class="overlay-actions">
+                <button type="button" id="overlay-save-btn" class="btn btn-primary btn-sm">설정 저장</button>
+                <button type="button" id="overlay-reset-btn" class="btn btn-secondary btn-sm">기본값</button>
+                <span id="overlay-save-status" class="overlay-save-status" role="status" aria-live="polite"></span>
+            </div>
+        </div>
+
+        <div class="overlay-preview-col">
+            <div class="overlay-preview-label">실시간 미리보기 (OBS 16:9 비율 축소)</div>
+            <div class="overlay-preview-stage" id="overlay-preview-stage">
+                <div class="overlay-preview-widget pos-top-left" id="overlay-preview-widget">
+                    <div class="pv-heading">REQUEST QUEUE</div>
+                    <div class="pv-now-playing">
+                        <div class="pv-np-badge">NOW PLAYING</div>
+                        <div class="pv-np-title">사건의 지평선 — 윤하</div>
+                        <div class="pv-np-meta">신청: 시청자A · 완곡 부탁드려요</div>
+                    </div>
+                    <div class="pv-queue-list" id="overlay-preview-waiting"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
 <!-- Quick Manual Request Add Form -->
 <section class="glass-card sheet-section" style="padding: 18px 20px;">
     <form id="req-manual-form" class="req-manual-form">
@@ -196,6 +323,208 @@
                 alert('네트워크 오류가 발생했습니다.');
             }
         });
+    }
+
+    // OBS Overlay Customizer
+    const settingsScript = document.getElementById('overlay-settings-data');
+    if (settingsScript) {
+        const DEFAULTS = {
+            position: 'top-left',
+            margin_x: 24,
+            margin_y: 24,
+            accent_color: '#38bdf8',
+            text_color: '#ffffff',
+            bg_color: '#0f172a',
+            bg_opacity: 70,
+            font_size: 16,
+            max_items: 5,
+        };
+        const SAMPLE_WAITING = [
+            { title: 'Lemon — Yonezu Kenshi', requester: '민수' },
+            { title: 'Pretender — Official髭男dism', requester: '지영' },
+            { title: '고민중독 — QWER', requester: '하늘' },
+            { title: '群靑(군청) — YOASOBI', requester: '준호' },
+            { title: '봄날(Spring Day) — BTS', requester: '서연' },
+            { title: 'First Love — Utada Hikaru', requester: '유진' },
+            { title: '밤편지 — 아이유', requester: '도윤' },
+            { title: 'Idol (アイドル) — YOASOBI', requester: '수아' },
+            { title: '스토커 — 10cm', requester: '현우' },
+            { title: 'ベテルギウス(베텔기우스) — 유우리', requester: '나은' },
+        ];
+
+        let state = Object.assign({}, DEFAULTS);
+        try {
+            const parsed = JSON.parse(settingsScript.textContent || '{}');
+            state = Object.assign({}, DEFAULTS, parsed);
+        } catch (err) {}
+
+        const posButtons = Array.from(document.querySelectorAll('[data-overlay-pos]'));
+        const marginXInput = document.getElementById('overlay-margin-x');
+        const marginYInput = document.getElementById('overlay-margin-y');
+        const marginXVal = document.getElementById('overlay-margin-x-val');
+        const marginYVal = document.getElementById('overlay-margin-y-val');
+        const accentInput = document.getElementById('overlay-accent-color');
+        const textInput = document.getElementById('overlay-text-color');
+        const bgInput = document.getElementById('overlay-bg-color');
+        const accentHex = document.getElementById('overlay-accent-color-hex');
+        const textHex = document.getElementById('overlay-text-color-hex');
+        const bgHex = document.getElementById('overlay-bg-color-hex');
+        const opacityInput = document.getElementById('overlay-bg-opacity');
+        const opacityVal = document.getElementById('overlay-bg-opacity-val');
+        const fontSizeInput = document.getElementById('overlay-font-size');
+        const fontSizeVal = document.getElementById('overlay-font-size-val');
+        const maxItemsSelect = document.getElementById('overlay-max-items');
+        const previewWidget = document.getElementById('overlay-preview-widget');
+        const previewWaiting = document.getElementById('overlay-preview-waiting');
+        const saveBtn = document.getElementById('overlay-save-btn');
+        const resetBtn = document.getElementById('overlay-reset-btn');
+        const copyUrlBtn = document.getElementById('overlay-copy-url-btn');
+        const urlInput = document.getElementById('overlay-url-input');
+        const statusEl = document.getElementById('overlay-save-status');
+
+        function hexToRgba(hex, alpha) {
+            const clean = String(hex || '#0f172a').replace('#', '');
+            if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+                return `rgba(15, 23, 42, ${alpha})`;
+            }
+            const r = parseInt(clean.slice(0, 2), 16);
+            const g = parseInt(clean.slice(2, 4), 16);
+            const b = parseInt(clean.slice(4, 6), 16);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        function setStatus(msg, isError) {
+            if (!statusEl) return;
+            statusEl.textContent = msg;
+            statusEl.classList.toggle('is-error', Boolean(isError));
+        }
+
+        function syncControlsFromState() {
+            posButtons.forEach((btn) => {
+                const active = btn.dataset.overlayPos === state.position;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-checked', active ? 'true' : 'false');
+            });
+            marginXInput.value = state.margin_x;
+            marginYInput.value = state.margin_y;
+            marginXVal.textContent = `${state.margin_x}px`;
+            marginYVal.textContent = `${state.margin_y}px`;
+            accentInput.value = state.accent_color;
+            textInput.value = state.text_color;
+            bgInput.value = state.bg_color;
+            accentHex.textContent = state.accent_color.toLowerCase();
+            textHex.textContent = state.text_color.toLowerCase();
+            bgHex.textContent = state.bg_color.toLowerCase();
+            opacityInput.value = state.bg_opacity;
+            opacityVal.textContent = `${state.bg_opacity}%`;
+            fontSizeInput.value = state.font_size;
+            fontSizeVal.textContent = `${state.font_size}px`;
+            maxItemsSelect.value = String(state.max_items);
+        }
+
+        function renderPreview() {
+            const alpha = Math.max(0, Math.min(100, Number(state.bg_opacity))) / 100;
+            const accentAlpha = Math.max(alpha, alpha > 0 ? Math.min(0.95, alpha + 0.14) : 0);
+            const scaledFont = Math.max(8, Math.round(Number(state.font_size) * 0.56 * 10) / 10);
+            const scaledMarginX = Math.round(Number(state.margin_x) * 0.35);
+            const scaledMarginY = Math.round(Number(state.margin_y) * 0.35);
+
+            previewWidget.classList.remove('pos-top-left', 'pos-top-right', 'pos-bottom-left', 'pos-bottom-right');
+            previewWidget.classList.add(`pos-${state.position}`);
+            previewWidget.classList.toggle('is-transparent-bg', alpha <= 0);
+            previewWidget.style.setProperty('--accent-color', state.accent_color);
+            previewWidget.style.setProperty('--text-color', state.text_color);
+            previewWidget.style.setProperty('--bg-rgba', hexToRgba(state.bg_color, alpha.toFixed(2)));
+            previewWidget.style.setProperty('--accent-bg-rgba', hexToRgba(state.accent_color, (accentAlpha * 0.28).toFixed(2)));
+            previewWidget.style.setProperty('--font-size', `${scaledFont}px`);
+            previewWidget.style.setProperty('--margin-x', `${scaledMarginX}px`);
+            previewWidget.style.setProperty('--margin-y', `${scaledMarginY}px`);
+
+            const items = SAMPLE_WAITING.slice(0, Math.max(1, Math.min(10, Number(state.max_items))));
+            previewWaiting.innerHTML = items.map((item, idx) => (
+                `<div class="pv-queue-item">` +
+                `<span class="pv-q-idx">${idx + 1}</span>` +
+                `<div class="pv-q-body">` +
+                `<div class="pv-q-title">${item.title}</div>` +
+                `<div class="pv-q-req">${item.requester}</div>` +
+                `</div></div>`
+            )).join('');
+        }
+
+        function updateState(patch) {
+            state = Object.assign({}, state, patch);
+            syncControlsFromState();
+            renderPreview();
+            setStatus('저장되지 않은 변경사항이 있습니다.', false);
+        }
+
+        posButtons.forEach((btn) => {
+            btn.addEventListener('click', () => updateState({ position: btn.dataset.overlayPos }));
+        });
+        marginXInput.addEventListener('input', () => updateState({ margin_x: Number(marginXInput.value) }));
+        marginYInput.addEventListener('input', () => updateState({ margin_y: Number(marginYInput.value) }));
+        accentInput.addEventListener('input', () => updateState({ accent_color: accentInput.value.toLowerCase() }));
+        textInput.addEventListener('input', () => updateState({ text_color: textInput.value.toLowerCase() }));
+        bgInput.addEventListener('input', () => updateState({ bg_color: bgInput.value.toLowerCase() }));
+        opacityInput.addEventListener('input', () => updateState({ bg_opacity: Number(opacityInput.value) }));
+        fontSizeInput.addEventListener('input', () => updateState({ font_size: Number(fontSizeInput.value) }));
+        maxItemsSelect.addEventListener('change', () => updateState({ max_items: Number(maxItemsSelect.value) }));
+
+        resetBtn.addEventListener('click', () => {
+            updateState(Object.assign({}, DEFAULTS));
+            setStatus('기본값으로 되돌렸습니다. [설정 저장]을 눌러 반영하세요.', false);
+        });
+
+        saveBtn.addEventListener('click', async () => {
+            saveBtn.disabled = true;
+            setStatus('저장 중...', false);
+            try {
+                const resp = await fetch('{% url "playlist:api_overlay_settings" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrf,
+                    },
+                    body: JSON.stringify(state),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    setStatus(data.error || '설정 저장에 실패했습니다.', true);
+                    saveBtn.disabled = false;
+                    return;
+                }
+                state = Object.assign({}, DEFAULTS, data.settings);
+                syncControlsFromState();
+                renderPreview();
+                setStatus('저장되었습니다! OBS 화면에 자동 반영됩니다.', false);
+            } catch (err) {
+                setStatus('네트워크 오류가 발생했습니다.', true);
+            } finally {
+                saveBtn.disabled = false;
+            }
+        });
+
+        copyUrlBtn.addEventListener('click', async () => {
+            const urlText = urlInput ? urlInput.value : '';
+            if (!urlText) return;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(urlText);
+                } else {
+                    urlInput.select();
+                    document.execCommand('copy');
+                }
+                const prevText = copyUrlBtn.textContent;
+                copyUrlBtn.textContent = '복사됨 ✓';
+                setTimeout(() => { copyUrlBtn.textContent = prevText; }, 1800);
+            } catch (err) {
+                urlInput.select();
+                setStatus('URL을 직접 복사해 주세요.', true);
+            }
+        });
+
+        syncControlsFromState();
+        renderPreview();
     }
 })();
 </script>

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import SheetMusic, Song, SongRequest, UserProfile
+from .models import OverlaySetting, SheetMusic, Song, SongRequest, UserProfile
 
 User = get_user_model()
 
@@ -93,3 +93,18 @@ class SongRequestAdmin(admin.ModelAdmin):
     search_fields = ('song_title', 'requester', 'message', 'song__title', 'song__artist')
     list_editable = ('status',)
     ordering = ('-created_at', '-id')
+
+
+@admin.register(OverlaySetting)
+class OverlaySettingAdmin(admin.ModelAdmin):
+    list_display = (
+        'position',
+        'margin_x',
+        'margin_y',
+        'accent_color',
+        'text_color',
+        'bg_color',
+        'bg_opacity',
+        'font_size',
+        'max_items',
+    )

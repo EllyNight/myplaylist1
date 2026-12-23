@@ -12,7 +12,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from playlist.models import MAX_SHEET_FILE_SIZE, SheetMusic, Song, validate_sheet_file
+from playlist.models import MAX_SHEET_FILE_SIZE, OverlaySetting, SheetMusic, Song, validate_sheet_file
 from playlist.services.sheet_scanner import (
     SheetScanError,
     extract_first_sheet_bytes,
@@ -992,3 +992,87 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(manage_resp.status_code, 200)
         self.assertContains(manage_resp, '사건의 지평선')
         self.assertContains(manage_resp, '자유 신청곡 XYZ')
+
+    def test_overlay_settings_api_manage_and_render(self):
+        # Defaults auto-created via get_solo() and included in /api/requests/queue/
+        queue_url = reverse('playlist:api_requests_queue')
+        save_url = reverse('playlist:api_overlay_settings')
+
+        q_default = self.client.get(queue_url)
+        self.assertEqual(q_default.status_code, 200)
+        default_settings = q_default.json()['settings']
+        self.assertEqual(default_settings['position'], 'top-left')
+        self.assertEqual(default_settings['margin_x'], 24)
+        self.assertEqual(default_settings['margin_y'], 24)
+        self.assertEqual(default_settings['accent_color'], '#38bdf8')
+        self.assertEqual(default_settings['text_color'], '#ffffff')
+        self.assertEqual(default_settings['bg_color'], '#0f172a')
+        self.assertEqual(default_settings['bg_opacity'], 70)
+        self.assertEqual(default_settings['font_size'], 16)
+        self.assertEqual(default_settings['max_items'], 5)
+
+        payload = {
+            'position': 'bottom-right',
+            'margin_x': 40,
+            'margin_y': 32,
+            'accent_color': '#F472B6',
+            'text_color': '#F8FAFC',
+            'bg_color': '#111827',
+            'bg_opacity': 0,
+            'font_size': 20,
+            'max_items': 8,
+        }
+
+        # Anonymous & approved non-admin user blocked with 403
+        unauth = self.client.post(save_url, data=json.dumps(payload), content_type='application/json')
+        self.assertEqual(unauth.status_code, 403)
+
+        viewer = User.objects.create_user(username='overlay_viewer', password='viewer-password-123')
+        viewer.profile.is_sheet_approved = True
+        viewer.profile.save(update_fields=['is_sheet_approved'])
+        self.client.force_login(viewer)
+        non_admin = self.client.post(save_url, data=json.dumps(payload), content_type='application/json')
+        self.assertEqual(non_admin.status_code, 403)
+
+        # Admin validation checks (400)
+        self.client.force_login(self.admin_user)
+        bad_pos = self.client.post(
+            save_url, data=json.dumps({'position': 'center'}), content_type='application/json'
+        )
+        self.assertEqual(bad_pos.status_code, 400)
+        bad_color = self.client.post(
+            save_url, data=json.dumps({'accent_color': 'red'}), content_type='application/json'
+        )
+        self.assertEqual(bad_color.status_code, 400)
+        bad_opacity = self.client.post(
+            save_url, data=json.dumps({'bg_opacity': 120}), content_type='application/json'
+        )
+        self.assertEqual(bad_opacity.status_code, 400)
+
+        # Admin valid save persists to DB and reflects in queue API, manage UI, and overlay HTML
+        ok_resp = self.client.post(save_url, data=json.dumps(payload), content_type='application/json')
+        self.assertEqual(ok_resp.status_code, 200)
+        saved = ok_resp.json()['settings']
+        self.assertEqual(saved['position'], 'bottom-right')
+        self.assertEqual(saved['accent_color'], '#f472b6')
+        self.assertEqual(saved['bg_opacity'], 0)
+        self.assertEqual(saved['font_size'], 20)
+        self.assertEqual(saved['max_items'], 8)
+        self.assertEqual(OverlaySetting.objects.count(), 1)
+
+        q_after = self.client.get(queue_url).json()['settings']
+        self.assertEqual(q_after, saved)
+
+        manage_resp = self.client.get(reverse('playlist:request_manage'))
+        self.assertEqual(manage_resp.status_code, 200)
+        self.assertContains(manage_resp, 'OBS 오버레이 커스텀')
+        self.assertContains(manage_resp, 'overlay-preview-stage')
+        self.assertContains(manage_resp, 'OBS URL 복사')
+
+        overlay_resp = self.client.get(reverse('playlist:request_overlay'))
+        self.assertEqual(overlay_resp.status_code, 200)
+        self.assertContains(overlay_resp, 'background: transparent')
+        self.assertContains(overlay_resp, 'text-shadow:')
+        self.assertContains(overlay_resp, 'pos-bottom-right')
+        self.assertContains(overlay_resp, '#f472b6')
+        self.assertContains(overlay_resp, 'is-transparent-bg')

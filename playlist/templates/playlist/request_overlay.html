@@ -8,106 +8,171 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --accent-color: #38bdf8;
+            --text-color: #ffffff;
+            --bg-rgba: rgba(15, 23, 42, 0.7);
+            --accent-bg-rgba: rgba(56, 189, 248, 0.24);
+            --font-size: 16px;
+            --margin-x: 24px;
+            --margin-y: 24px;
+        }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         html, body {
             background: transparent !important;
+            width: 100vw;
+            height: 100vh;
             overflow: hidden;
             font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
-            color: #FFFFFF;
+            color: var(--text-color);
         }
         .overlay-wrap {
-            width: 100%;
-            max-width: 440px;
-            padding: 14px;
+            position: fixed;
+            width: min(440px, calc(100vw - var(--margin-x) * 2));
             display: flex;
             flex-direction: column;
-            gap: 10px;
+            gap: 0.55em;
+            font-size: var(--font-size);
+            color: var(--text-color);
+            transition: top 0.2s ease, right 0.2s ease, bottom 0.2s ease, left 0.2s ease;
+        }
+        .overlay-wrap.pos-top-left {
+            top: var(--margin-y);
+            left: var(--margin-x);
+            align-items: flex-start;
+            text-align: left;
+        }
+        .overlay-wrap.pos-top-right {
+            top: var(--margin-y);
+            right: var(--margin-x);
+            align-items: flex-end;
+            text-align: right;
+        }
+        .overlay-wrap.pos-bottom-left {
+            bottom: var(--margin-y);
+            left: var(--margin-x);
+            align-items: flex-start;
+            text-align: left;
+        }
+        .overlay-wrap.pos-bottom-right {
+            bottom: var(--margin-y);
+            right: var(--margin-x);
+            align-items: flex-end;
+            text-align: right;
         }
         .overlay-heading {
-            font-size: 0.78rem;
+            font-size: 0.78em;
             font-weight: 800;
             letter-spacing: 0.08em;
             text-transform: uppercase;
-            color: #BAE6FD;
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+            color: var(--accent-color);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92), 0 0 3px rgba(0, 0, 0, 0.95);
+        }
+        #overlay-playing {
+            width: 100%;
         }
         .now-playing {
-            padding: 12px 15px;
-            border-radius: 14px;
-            background: linear-gradient(135deg, rgba(99, 102, 241, 0.86), rgba(14, 165, 233, 0.82));
-            border: 1px solid rgba(255, 255, 255, 0.35);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
+            padding: 0.75em 0.95em;
+            border-radius: 0.85em;
+            background: var(--accent-bg-rgba);
+            border: 1px solid var(--accent-color);
+            border-left: 4px solid var(--accent-color);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+        }
+        .overlay-wrap.pos-top-right .now-playing,
+        .overlay-wrap.pos-bottom-right .now-playing {
+            border-left-width: 1px;
+            border-right: 4px solid var(--accent-color);
         }
         .np-badge {
-            font-size: 0.7rem;
+            font-size: 0.7em;
             font-weight: 800;
             letter-spacing: 0.06em;
-            color: #FEF08A;
-            margin-bottom: 3px;
-            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+            color: var(--accent-color);
+            margin-bottom: 0.2em;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
         }
         .np-title {
-            font-size: 1.08rem;
+            font-size: 1.08em;
             font-weight: 800;
             line-height: 1.3;
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.78);
+            color: var(--text-color);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
         }
         .np-meta {
-            margin-top: 3px;
-            font-size: 0.78rem;
-            color: rgba(255, 255, 255, 0.92);
-            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.78);
+            margin-top: 0.2em;
+            font-size: 0.78em;
+            color: var(--text-color);
+            opacity: 0.92;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
         }
         .queue-list {
+            width: 100%;
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 0.38em;
         }
         .queue-item {
             display: flex;
             align-items: center;
-            gap: 10px;
-            padding: 9px 12px;
-            border-radius: 10px;
-            background: rgba(11, 14, 20, 0.68);
+            gap: 0.65em;
+            padding: 0.55em 0.78em;
+            border-radius: 0.65em;
+            background: var(--bg-rgba);
             border: 1px solid rgba(255, 255, 255, 0.16);
-            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+        }
+        .overlay-wrap.pos-top-right .queue-item,
+        .overlay-wrap.pos-bottom-right .queue-item {
+            flex-direction: row-reverse;
+        }
+        .overlay-wrap.is-transparent-bg .now-playing,
+        .overlay-wrap.is-transparent-bg .queue-item {
+            background: transparent;
+            border-color: transparent;
+            box-shadow: none;
+            padding-left: 0;
+            padding-right: 0;
         }
         .q-idx {
-            font-size: 0.78rem;
+            font-size: 0.8em;
             font-weight: 800;
-            color: #38BDF8;
-            min-width: 18px;
+            color: var(--accent-color);
+            min-width: 1.2em;
             text-align: center;
-            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
         }
         .q-body {
             min-width: 0;
             flex: 1;
         }
         .q-title {
-            font-size: 0.9rem;
+            font-size: 0.92em;
             font-weight: 700;
+            color: var(--text-color);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
         }
         .q-req {
-            font-size: 0.73rem;
-            color: #D1D5DB;
-            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+            font-size: 0.74em;
+            color: var(--text-color);
+            opacity: 0.84;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
         }
         .empty-hint {
-            font-size: 0.85rem;
+            font-size: 0.85em;
             font-weight: 600;
-            color: rgba(255, 255, 255, 0.82);
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+            color: var(--text-color);
+            opacity: 0.85;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
         }
     </style>
 </head>
 <body>
-    <div class="overlay-wrap" id="overlay-root">
+    {{ overlay_settings|json_script:"initial-overlay-settings" }}
+    <div class="overlay-wrap pos-top-left" id="overlay-root">
         <div class="overlay-heading">REQUEST QUEUE</div>
         <div id="overlay-playing"></div>
         <div class="queue-list" id="overlay-waiting"></div>
@@ -116,8 +181,11 @@
     <script>
     (function () {
         const QUEUE_URL = '{% url "playlist:api_requests_queue" %}';
+        const VALID_POSITIONS = new Set(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+        const rootEl = document.getElementById('overlay-root');
         const playingEl = document.getElementById('overlay-playing');
         const waitingEl = document.getElementById('overlay-waiting');
+        let currentMaxItems = 5;
 
         function escapeHtml(str) {
             return String(str || '')
@@ -127,13 +195,61 @@
                 .replace(/"/g, '&quot;');
         }
 
+        function hexToRgba(hex, alpha) {
+            const clean = String(hex || '#0f172a').replace('#', '');
+            if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+                return `rgba(15, 23, 42, ${alpha})`;
+            }
+            const r = parseInt(clean.slice(0, 2), 16);
+            const g = parseInt(clean.slice(2, 4), 16);
+            const b = parseInt(clean.slice(4, 6), 16);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        function applySettings(s) {
+            if (!s || typeof s !== 'object') return;
+            const pos = VALID_POSITIONS.has(s.position) ? s.position : 'top-left';
+            const marginX = Number.isFinite(Number(s.margin_x)) ? Math.max(0, Number(s.margin_x)) : 24;
+            const marginY = Number.isFinite(Number(s.margin_y)) ? Math.max(0, Number(s.margin_y)) : 24;
+            const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : '#38bdf8';
+            const text = /^#[0-9a-fA-F]{6}$/.test(s.text_color || '') ? s.text_color : '#ffffff';
+            const bg = /^#[0-9a-fA-F]{6}$/.test(s.bg_color || '') ? s.bg_color : '#0f172a';
+            const opacityNum = Number.isFinite(Number(s.bg_opacity)) ? Math.max(0, Math.min(100, Number(s.bg_opacity))) : 70;
+            const alpha = opacityNum / 100;
+            const accentBgAlpha = alpha > 0 ? Math.min(0.45, alpha * 0.34) : 0;
+            const fontSize = Number.isFinite(Number(s.font_size)) ? Math.max(12, Math.min(28, Number(s.font_size))) : 16;
+            const maxItems = Number.isFinite(Number(s.max_items)) ? Math.max(1, Math.min(10, Number(s.max_items))) : 5;
+
+            currentMaxItems = maxItems;
+            rootEl.classList.remove('pos-top-left', 'pos-top-right', 'pos-bottom-left', 'pos-bottom-right');
+            rootEl.classList.add(`pos-${pos}`);
+            rootEl.classList.toggle('is-transparent-bg', opacityNum <= 0);
+            rootEl.style.setProperty('--accent-color', accent);
+            rootEl.style.setProperty('--text-color', text);
+            rootEl.style.setProperty('--bg-rgba', hexToRgba(bg, alpha.toFixed(2)));
+            rootEl.style.setProperty('--accent-bg-rgba', hexToRgba(accent, accentBgAlpha.toFixed(2)));
+            rootEl.style.setProperty('--font-size', `${fontSize}px`);
+            rootEl.style.setProperty('--margin-x', `${marginX}px`);
+            rootEl.style.setProperty('--margin-y', `${marginY}px`);
+        }
+
+        const initialScript = document.getElementById('initial-overlay-settings');
+        if (initialScript) {
+            try {
+                applySettings(JSON.parse(initialScript.textContent || '{}'));
+            } catch (e) {}
+        }
+
         async function refreshQueue() {
             try {
                 const resp = await fetch(QUEUE_URL, { cache: 'no-store' });
                 if (!resp.ok) return;
                 const data = await resp.json();
+                if (data.settings) {
+                    applySettings(data.settings);
+                }
                 const playing = Array.isArray(data.playing) ? data.playing : [];
-                const waiting = Array.isArray(data.waiting) ? data.waiting.slice(0, 5) : [];
+                const waiting = Array.isArray(data.waiting) ? data.waiting.slice(0, currentMaxItems) : [];
 
                 if (playing.length > 0) {
                     const p = playing[0];

@@ -295,3 +295,51 @@ class SongRequest(models.Model):
     def __str__(self):
         title = self.song.title if self.song else self.song_title
         return f'[{self.get_status_display()}] {title} — {self.requester}'
+
+
+class OverlaySetting(models.Model):
+    class Position(models.TextChoices):
+        TOP_LEFT = 'top-left', '좌측 상단'
+        TOP_RIGHT = 'top-right', '우측 상단'
+        BOTTOM_LEFT = 'bottom-left', '좌측 하단'
+        BOTTOM_RIGHT = 'bottom-right', '우측 하단'
+
+    position = models.CharField(
+        max_length=20,
+        choices=Position.choices,
+        default=Position.TOP_LEFT,
+        verbose_name='위치',
+    )
+    margin_x = models.IntegerField(default=24, verbose_name='좌우 여백 (px)')
+    margin_y = models.IntegerField(default=24, verbose_name='상하 여백 (px)')
+    accent_color = models.CharField(max_length=7, default='#38bdf8', verbose_name='강조색')
+    text_color = models.CharField(max_length=7, default='#ffffff', verbose_name='글자색')
+    bg_color = models.CharField(max_length=7, default='#0f172a', verbose_name='배경색')
+    bg_opacity = models.IntegerField(default=70, verbose_name='배경 불투명도 (%)')
+    font_size = models.IntegerField(default=16, verbose_name='기본 글자 크기 (px)')
+    max_items = models.IntegerField(default=5, verbose_name='대기열 최대 표시 곡 수')
+
+    class Meta:
+        verbose_name = 'OBS 오버레이 설정'
+        verbose_name_plural = 'OBS 오버레이 설정'
+
+    def __str__(self):
+        return f'OBS 오버레이 설정 ({self.get_position_display()}, {self.font_size}px)'
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def to_dict(self):
+        return {
+            'position': self.position,
+            'margin_x': self.margin_x,
+            'margin_y': self.margin_y,
+            'accent_color': self.accent_color,
+            'text_color': self.text_color,
+            'bg_color': self.bg_color,
+            'bg_opacity': self.bg_opacity,
+            'font_size': self.font_size,
+            'max_items': self.max_items,
+        }
