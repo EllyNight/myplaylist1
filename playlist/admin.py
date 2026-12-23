@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import OverlaySetting, SheetMusic, Song, SongRequest, UserProfile
+from .models import OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest, UserProfile
 
 User = get_user_model()
 
@@ -108,3 +108,8 @@ class OverlaySettingAdmin(admin.ModelAdmin):
         'font_size',
         'max_items',
     )
+
+
+@admin.register(SiteSetting)
+class SiteSettingAdmin(admin.ModelAdmin):
+    list_display = ('site_name', 'updated_at')

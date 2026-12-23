@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import post_save
+from django.db.utils import OperationalError, ProgrammingError
 from django.dispatch import receiver
 from django.urls import reverse
 
@@ -327,9 +328,30 @@ class OverlaySetting(models.Model):
         return f'OBS 오버레이 설정 ({self.get_position_display()}, {self.font_size}px)'
 
     @classmethod
+    def default_dict(cls):
+        return {
+            'position': cls.Position.TOP_LEFT,
+            'margin_x': 24,
+            'margin_y': 24,
+            'accent_color': '#38bdf8',
+            'text_color': '#ffffff',
+            'bg_color': '#0f172a',
+            'bg_opacity': 70,
+            'font_size': 16,
+            'max_items': 5,
+        }
+
+    @classmethod
     def get_solo(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+    @classmethod
+    def get_solo_dict(cls):
+        try:
+            return cls.get_solo().to_dict()
+        except (OperationalError, ProgrammingError):
+            return cls.default_dict()
 
     def to_dict(self):
         return {
@@ -343,3 +365,32 @@ class OverlaySetting(models.Model):
             'font_size': self.font_size,
             'max_items': self.max_items,
         }
+
+
+class SiteSetting(models.Model):
+    site_name = models.CharField(
+        max_length=100,
+        default='My Playlist',
+        verbose_name='사이트 이름',
+    )
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='수정일')
+
+    class Meta:
+        verbose_name = '사이트 설정'
+        verbose_name_plural = '사이트 설정'
+
+    def __str__(self):
+        return self.site_name
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    @classmethod
+    def get_site_name(cls):
+        try:
+            name = (cls.get_solo().site_name or '').strip()
+            return name or 'My Playlist'
+        except (OperationalError, ProgrammingError):
+            return 'My Playlist'

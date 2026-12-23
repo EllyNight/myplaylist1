@@ -1,7 +1,7 @@
 {% extends "playlist/base.html" %}
 {% load playlist_extras %}
 
-{% block title %}{{ song.title }} — {{ song.artist }} | Piano/Band Playlist{% endblock %}
+{% block title %}{{ song.title }} — {{ song.artist }} | {{ site_name }}{% endblock %}
 
 {% block extra_head %}
 {% if can_view_sheets and pdf_sheets %}

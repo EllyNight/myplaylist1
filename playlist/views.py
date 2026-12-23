@@ -7,8 +7,10 @@ import re
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, F, Max, Q
+from django.db.utils import OperationalError, ProgrammingError
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -17,7 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .forms import SongForm, validate_uploaded_sheet
-from .models import ALLOWED_SHEET_EXTENSIONS, OverlaySetting, SheetMusic, Song, SongRequest
+from .models import ALLOWED_SHEET_EXTENSIONS, OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest
 from .services.sheet_scanner import SheetScanError, get_gemini_api_key, scan_song_sheet
 from .utils import can_view_sheets
 
@@ -1019,7 +1021,7 @@ def api_requests_queue(request):
             'playing': playing,
             'waiting': waiting,
             'queue': [*playing, *waiting],
-            'settings': OverlaySetting.get_solo().to_dict(),
+            'settings': OverlaySetting.get_solo_dict(),
         }
     )
 
@@ -1102,6 +1104,46 @@ def api_overlay_settings(request):
     )
 
 
+@require_POST
+def api_site_settings(request):
+    """최상위 관리자(is_superuser) 전용 사이트 이름 변경 API."""
+    if not (request.user.is_authenticated and request.user.is_superuser):
+        return JsonResponse(
+            {'ok': False, 'error': '최상위 관리자(superuser) 권한이 필요합니다.'},
+            status=403,
+        )
+
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'ok': False, 'error': 'JSON 객체 형식이어야 합니다.'}, status=400)
+    else:
+        payload = request.POST
+
+    raw_name = payload.get('site_name')
+    if not isinstance(raw_name, str):
+        return JsonResponse({'ok': False, 'error': '사이트 이름을 입력해 주세요.'}, status=400)
+    site_name = raw_name.strip()
+    if not site_name:
+        return JsonResponse({'ok': False, 'error': '사이트 이름은 비워둘 수 없습니다.'}, status=400)
+    if len(site_name) > 100:
+        return JsonResponse({'ok': False, 'error': '사이트 이름은 100자 이하로 입력해 주세요.'}, status=400)
+
+    setting = SiteSetting.get_solo()
+    setting.site_name = site_name
+    setting.save(update_fields=['site_name', 'updated_at'])
+    return JsonResponse(
+        {
+            'ok': True,
+            'site_name': setting.site_name,
+            'message': '사이트 이름이 변경되었습니다.',
+        }
+    )
+
+
 @csrf_exempt
 @require_POST
 def api_requests_add(request):
@@ -1169,30 +1211,59 @@ def api_request_status(request, req_id):
 @admin_login_required
 def request_manage(request):
     """방송용 신청곡 큐 관리 대시보드 (관리자 로그인 필수)."""
-    playing_requests = SongRequest.objects.select_related('song').filter(
-        status=SongRequest.Status.PLAYING
-    ).order_by('created_at', 'id')
-    waiting_requests = SongRequest.objects.select_related('song').filter(
-        status=SongRequest.Status.WAITING
-    ).order_by('created_at', 'id')
-    recent_requests = SongRequest.objects.select_related('song').filter(
-        status__in=[SongRequest.Status.DONE, SongRequest.Status.SKIPPED]
-    ).order_by('-created_at', '-id')[:20]
+    try:
+        playing_requests = list(
+            SongRequest.objects.select_related('song')
+            .filter(status=SongRequest.Status.PLAYING)
+            .order_by('created_at', 'id')
+        )
+        waiting_requests = list(
+            SongRequest.objects.select_related('song')
+            .filter(status=SongRequest.Status.WAITING)
+            .order_by('created_at', 'id')
+        )
+        recent_requests = list(
+            SongRequest.objects.select_related('song')
+            .filter(status__in=[SongRequest.Status.DONE, SongRequest.Status.SKIPPED])
+            .order_by('-created_at', '-id')[:20]
+        )
+        counts = {
+            'playing': len(playing_requests),
+            'waiting': len(waiting_requests),
+            'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
+            'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
+        }
+    except (OperationalError, ProgrammingError):
+        playing_requests = []
+        waiting_requests = []
+        recent_requests = []
+        counts = {'playing': 0, 'waiting': 0, 'done': 0, 'skipped': 0}
+        messages.warning(
+            request,
+            '신청곡 데이터베이스 테이블이 아직 준비되지 않았습니다. 서버에서 python manage.py migrate를 실행해 주세요.',
+        )
 
     context = {
         'playing_requests': playing_requests,
         'waiting_requests': waiting_requests,
         'recent_requests': recent_requests,
-        'counts': {
-            'playing': playing_requests.count(),
-            'waiting': waiting_requests.count(),
-            'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
-            'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
-        },
-        'overlay_settings': OverlaySetting.get_solo().to_dict(),
+        'counts': counts,
+        'overlay_settings': OverlaySetting.get_solo_dict(),
         'overlay_url': request.build_absolute_uri(reverse('playlist:request_overlay')),
     }
     return render(request, 'playlist/request_manage.html', context)
+
+
+class PlaylistLoginView(auth_views.LoginView):
+    """Django 기본 LoginView가 site_name을 host명으로 덮어쓰지 않도록 유지합니다."""
+
+    template_name = 'playlist/login.html'
+    redirect_authenticated_user = True
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['site_name'] = SiteSetting.get_site_name()
+        return context
 
 
 def request_overlay(request):
@@ -1200,5 +1271,5 @@ def request_overlay(request):
     return render(
         request,
         'playlist/request_overlay.html',
-        {'overlay_settings': OverlaySetting.get_solo().to_dict()},
+        {'overlay_settings': OverlaySetting.get_solo_dict()},
     )

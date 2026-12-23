@@ -1,10 +1,10 @@
-# Piano/Band Playlist
+# My Playlist (Piano/Band Playlist)
 
-**Piano/Band Playlist**는 연주곡 아카이브(초기 151곡)와 악보(PDF/이미지)를 한곳에서 관리하고, 태블릿·모니터에서 바로 보며 연주할 수 있도록 만든 **Django 5.2 기반 풀스택 웹 애플리케이션**입니다.
+**My Playlist**는 연주곡 아카이브와 악보(PDF/이미지)를 한곳에서 관리하고, 태블릿·모니터에서 바로 보며 연주할 수 있도록 만든 **Django 5.2 기반 풀스택 웹 애플리케이션**입니다. (Git 저장소에는 개인 DB·악보 파일·개인 곡 목록이 포함되지 않으며, 클론 후 빈 플레이리스트로 시작하거나 `seed_songs`로 샘플 2곡을 적재할 수 있습니다.)
 
-- **공개 열람(Read-Only):** 누구나 플레이리스트 검색·필터·정렬, 곡 메타데이터(키·BPM·장르·참고 링크) 및 연주 메모 열람, 방송용 신청곡 조회·OBS 오버레이를 사용할 수 있습니다.
+- **공개 열람(Read-Only):** 누구나 플레이리스트 검색·필터·정렬, 곡 메타데이터(키·BPM·장르·참고 링크) 및 연주 메모 열람, 방송용 신청곡 조회·OBS 오버레이, 다크/라이트 테마 전환을 사용할 수 있습니다.
 - **승인제 악보 열람(Stealth Protection):** 슈퍼유저·스태프 또는 `UserProfile.is_sheet_approved=True`로 승인된 계정(`can_view_sheets(user)`)만 인라인 PDF.js·이미지 악보 뷰어, 확대 라이트박스, 연주 모드 및 보호 파일 스트리밍(`/sheets/<id>/file/`)에 접근할 수 있습니다. 비로그인·미승인 방문자에게는 UI·HTML 소스에서 악보 흔적을 완전히 제거하고, 파일 URL 직접 접근 시 `404`로 은닉합니다.
-- **관리자 전용 편집:** 회원가입 없이 관리자(`is_staff` / `is_superuser`) 로그인 후에만 곡 CRUD, 다중 선택 일괄 편집/전체 선택, AI 악보 스캔, 악보 다중 업로드/라벨·순서 수정/일괄 삭제, 셋리스트 즐겨찾기 토글, 방송 신청곡 큐 관리(`/requests/manage/`)가 활성화됩니다.
+- **관리자 전용 편집:** 회원가입 없이 관리자(`is_staff` / `is_superuser`) 로그인 후에만 곡 CRUD, 다중 선택 일괄 편집/전체 선택, AI 악보 스캔, 악보 다중 업로드/라벨·순서 수정/일괄 삭제, 셋리스트 즐겨찾기 토글, 방송 신청곡 큐 관리(`/requests/manage/`)가 활성화됩니다. 사이트 이름 변경(`POST /api/site-settings/`)은 **최상위 관리자(`is_superuser`) 전용**입니다.
 - **배포 호환:** PythonAnywhere 무료 호스팅(`EllyNight.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
 
 > [!WARNING]
@@ -80,14 +80,14 @@ work5/
 │   └── asgi.py                       # ASGI 진입점
 └── playlist/
     ├── apps.py                       # PlaylistConfig ('Piano/Band Playlist')
-    ├── models.py                     # Song, SheetMusic, UserProfile, SongRequest, OverlaySetting 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
+    ├── models.py                     # Song, SheetMusic, UserProfile, SongRequest, OverlaySetting, SiteSetting 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
     ├── forms.py                      # SongForm, SheetMusicUpdateForm, validate_uploaded_sheet 헬퍼
-    ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, CustomUserAdmin(UserProfileInline), UserProfileAdmin, SongRequestAdmin, OverlaySettingAdmin
+    ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, CustomUserAdmin(UserProfileInline), UserProfileAdmin, SongRequestAdmin, OverlaySettingAdmin, SiteSettingAdmin
     ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
     ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
     ├── utils.py                      # can_view_sheets(user) 악보 열람 권한 통합 헬퍼
-    ├── context_processors.py         # 전 템플릿 can_view_sheets 컨텍스트 프로세서
-    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이 설정 테스트 (20개)
+    ├── context_processors.py         # 전 템플릿 can_view_sheets 및 site_name 컨텍스트 프로세서
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마 테스트 (23개)
     ├── services/
     │   ├── __init__.py
     │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
@@ -101,11 +101,12 @@ work5/
     │   ├── 0004_song_is_ai_scanned.py    # 곡당 1회 AI 스캔 제한 플래그 추가
     │   ├── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
     │   ├── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
-    │   └── 0007_overlaysetting.py        # OBS 오버레이 커스텀 설정(OverlaySetting) 추가
+    │   ├── 0007_overlaysetting.py        # OBS 오버레이 커스텀 설정(OverlaySetting) 추가
+    │   └── 0008_sitesetting.py           # 동적 사이트 이름 설정(SiteSetting) 추가
     ├── management/commands/
-    │   └── seed_songs.py             # 초기 151곡 멱등 적재 커맨드 (get_or_create)
+    │   └── seed_songs.py             # 선택 사항 샘플 2곡 멱등 적재 커맨드 (get_or_create)
     ├── templates/playlist/
-    │   ├── base.html                 # 공통 다크 스튜디오 헤더/네비게이션/토스트
+    │   ├── base.html                 # 공통 헤더(다크/라이트 토글, 최상위 관리자 사이트 이름 변경 모달)/네비게이션/토스트
     │   ├── login.html                # 관리자 로그인 페이지 (글래스모피즘 카드)
     │   ├── song_list.html            # 메인 플레이리스트 (통계 바, 필터, 리스트/카드, 일괄 편집 바)
     │   ├── song_detail.html          # 곡 상세, 메모 자동 링크, PDF.js 뷰어, 라이트박스, 연주 모드, 악보 관리
@@ -209,6 +210,7 @@ erDiagram
 | `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 관리자 | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
 | `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 관리자 | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING`) |
 | `/api/overlay/settings/` | POST | `api_overlay_settings` (`playlist:api_overlay_settings`) | 관리자(항상 403) | OBS 오버레이 위치·여백·색상·투명도·글자 크기·표시 곡 수 검증/저장 |
+| `/api/site-settings/` | POST | `api_site_settings` (`playlist:api_site_settings`) | **최상위 관리자(`is_superuser`)** | 동적 `site_name` 검증/저장 (`is_staff`만 있는 계정·비로그인 `403`) |
 | `/requests/manage/` | GET | `request_manage` (`playlist:request_manage`) | 관리자 | 방송용 신청곡 큐 관리 대시보드 + OBS 오버레이 커스텀·실시간 미리보기 |
 | `/overlay/requests/` | GET | `request_overlay` (`playlist:request_overlay`) | 공개 | OBS 브라우저 소스용 투명 오버레이 (5초 폴링으로 대기열·스타일 동적 갱신) |
 | `/songs/bulk-update/` | POST | `bulk_update_songs` (`playlist:bulk_update_songs`) | 관리자(AJAX 403) | 선택 곡의 `status`/`category`/`genre`/`is_setlist`를 ORM `.update()`로 일괄 갱신 + 최신 `stats` JSON 반환 |
@@ -342,8 +344,8 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 20개 항목을 검증합니다.
-1. `seed_songs` 151곡 적재 및 중복 방지(멱등성)
+[tests.py](playlist/tests.py)는 다음 23개 항목을 검증합니다.
+1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
 4. 악보(PDF/PNG) 다중 업로드, `is_pdf()`/`is_image()`, 라벨·순서 수정 및 삭제
@@ -363,6 +365,9 @@ python manage.py test playlist -v 2
 18. 악보 승인제(`UserProfile.is_sheet_approved`) 완전 은닉, `/sheets/<id>/file/` `404` 차단 및 보호 스트리밍 검증
 19. 방송 신청곡 JSON API 4종(`X-API-Key` 인증, 악보 정보 미노출, 자동 매칭), 관리 대시보드 및 투명 OBS 오버레이 검증
 20. OBS 오버레이 커스텀 설정(`OverlaySetting.get_solo()`, `/api/overlay/settings/` 권한·유효성 검증, `/api/requests/queue/` 연동, 미리보기 및 동적 스타일 렌더링) 검증
+21. `SiteSetting` 최상위 관리자(`is_superuser`) 전용 사이트 이름 변경 권한(`is_staff` 차단) 및 전역 템플릿 반영 검증
+22. 다크/라이트 모드 테마 토글(`pb_theme`, FOUC 방지 인라인 스크립트) 및 OBS 오버레이 투명 배경 격리 검증
+23. 신청곡 관리 페이지(`/requests/manage/`) 연결/자유 신청곡 렌더링 및 DB 미마이그레이션 방어 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

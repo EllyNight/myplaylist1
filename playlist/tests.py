@@ -6,13 +6,14 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db.utils import OperationalError
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from playlist.models import MAX_SHEET_FILE_SIZE, OverlaySetting, SheetMusic, Song, validate_sheet_file
+from playlist.models import MAX_SHEET_FILE_SIZE, OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest, validate_sheet_file
 from playlist.services.sheet_scanner import (
     SheetScanError,
     extract_first_sheet_bytes,
@@ -35,18 +36,18 @@ class PlaylistAppTests(TestCase):
 
     def test_seed_songs_command_idempotent(self):
         call_command('seed_songs')
-        self.assertEqual(Song.objects.count(), 151)
+        self.assertEqual(Song.objects.count(), 2)
 
         # Running twice should not create duplicates
         call_command('seed_songs')
-        self.assertEqual(Song.objects.count(), 151)
+        self.assertEqual(Song.objects.count(), 2)
 
         first = Song.objects.get(number=1)
-        last = Song.objects.get(number=151)
-        self.assertEqual(first.title, '너에게 닿기를')
-        self.assertEqual(first.artist, '10cm')
-        self.assertEqual(last.title, '恋')
-        self.assertEqual(last.artist, '호시노 겐')
+        second = Song.objects.get(number=2)
+        self.assertEqual(first.title, 'Canon in D (Sample)')
+        self.assertEqual(first.artist, 'Johann Pachelbel')
+        self.assertEqual(second.title, 'Autumn Leaves (Sample)')
+        self.assertEqual(second.artist, 'Jazz Standard')
 
     def test_anonymous_read_only_and_permission_blocks(self):
         song = Song.objects.create(
@@ -1076,3 +1077,124 @@ class PlaylistAppTests(TestCase):
         self.assertContains(overlay_resp, 'pos-bottom-right')
         self.assertContains(overlay_resp, '#f472b6')
         self.assertContains(overlay_resp, 'is-transparent-bg')
+
+    def test_site_setting_superuser_only_and_context(self):
+        save_url = reverse('playlist:api_site_settings')
+
+        # Default site_name rendered on public pages without edit button
+        list_resp = self.client.get(reverse('playlist:song_list'))
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, 'My Playlist')
+        self.assertNotContains(list_resp, 'open-site-name-modal')
+
+        # Anonymous blocked (403)
+        r_anon = self.client.post(
+            save_url,
+            data=json.dumps({'site_name': 'Hacked Name'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_anon.status_code, 403)
+
+        # Regular approved user blocked (403) and no edit UI
+        viewer = User.objects.create_user(username='site_viewer', password='viewer-password-123')
+        viewer.profile.is_sheet_approved = True
+        viewer.profile.save(update_fields=['is_sheet_approved'])
+        self.client.force_login(viewer)
+        r_viewer = self.client.post(
+            save_url,
+            data=json.dumps({'site_name': 'Viewer Name'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_viewer.status_code, 403)
+        self.assertNotContains(self.client.get(reverse('playlist:song_list')), 'open-site-name-modal')
+
+        # Staff-only (non-superuser) account blocked (403) and no edit UI
+        staff_user = User.objects.create_user(
+            username='staff_only',
+            password='staff-password-123',
+            is_staff=True,
+            is_superuser=False,
+        )
+        self.client.force_login(staff_user)
+        r_staff = self.client.post(
+            save_url,
+            data=json.dumps({'site_name': 'Staff Name'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_staff.status_code, 403)
+        self.assertNotContains(self.client.get(reverse('playlist:song_list')), 'open-site-name-modal')
+        self.assertNotContains(self.client.get(reverse('playlist:request_manage')), 'open-site-name-modal')
+
+        # Superuser sees edit UI, validates blank input (400), and updates site_name across pages
+        self.client.force_login(self.admin_user)
+        self.assertContains(self.client.get(reverse('playlist:song_list')), 'open-site-name-modal')
+
+        r_blank = self.client.post(
+            save_url,
+            data=json.dumps({'site_name': '   '}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_blank.status_code, 400)
+
+        r_ok = self.client.post(
+            save_url,
+            data=json.dumps({'site_name': 'Studio Live Setlist'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertEqual(r_ok.json()['site_name'], 'Studio Live Setlist')
+        self.assertEqual(SiteSetting.get_site_name(), 'Studio Live Setlist')
+
+        for path in [reverse('playlist:song_list'), reverse('playlist:request_manage')]:
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'Studio Live Setlist')
+
+        self.client.logout()
+        self.assertContains(self.client.get(reverse('playlist:login')), 'Studio Live Setlist')
+
+    def test_theme_toggle_and_overlay_isolation(self):
+        list_resp = self.client.get(reverse('playlist:song_list'))
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, "localStorage.getItem('pb_theme')")
+        self.assertContains(list_resp, 'id="theme-toggle-btn"')
+
+        self.client.force_login(self.admin_user)
+        manage_resp = self.client.get(reverse('playlist:request_manage'))
+        self.assertEqual(manage_resp.status_code, 200)
+        self.assertContains(manage_resp, 'id="theme-toggle-btn"')
+
+        # OBS overlay remains isolated with transparent background and no site theme toggle
+        overlay_resp = self.client.get(reverse('playlist:request_overlay'))
+        self.assertEqual(overlay_resp.status_code, 200)
+        self.assertContains(overlay_resp, 'background: transparent')
+        self.assertNotContains(overlay_resp, 'pb_theme')
+        self.assertNotContains(overlay_resp, 'theme-toggle-btn')
+        self.assertNotContains(overlay_resp, 'data-theme')
+
+    def test_requests_manage_with_requests_and_resilience(self):
+        linked_song = Song.objects.create(number=901, title='테스트 연결곡', artist='테스터')
+        SongRequest.objects.create(
+            song=linked_song,
+            song_title=linked_song.title,
+            requester='시청자1',
+            status=SongRequest.Status.PLAYING,
+        )
+        SongRequest.objects.create(
+            song=None,
+            song_title='자유 신청 테스트',
+            requester='시청자2',
+            status=SongRequest.Status.WAITING,
+        )
+
+        self.client.force_login(self.admin_user)
+        resp = self.client.get(reverse('playlist:request_manage'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, '테스트 연결곡')
+        self.assertContains(resp, '자유 신청 테스트')
+
+        # Even if OverlaySetting table is missing (unmigrated DB), page must gracefully return 200
+        with patch.object(OverlaySetting, 'get_solo', side_effect=OperationalError('no such table')):
+            resilient_resp = self.client.get(reverse('playlist:request_manage'))
+            self.assertEqual(resilient_resp.status_code, 200)
+            self.assertContains(resilient_resp, 'OBS 오버레이 커스텀')

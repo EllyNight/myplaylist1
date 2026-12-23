@@ -7,14 +7,7 @@ app_name = 'playlist'
 
 urlpatterns = [
     # Auth (Login / POST Logout only — no public signup)
-    path(
-        'login/',
-        auth_views.LoginView.as_view(
-            template_name='playlist/login.html',
-            redirect_authenticated_user=True,
-        ),
-        name='login',
-    ),
+    path('login/', views.PlaylistLoginView.as_view(), name='login'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
 
     # Public read-only pages
@@ -30,6 +23,7 @@ urlpatterns = [
     path('api/requests/add/', views.api_requests_add, name='api_requests_add'),
     path('api/requests/<int:req_id>/status/', views.api_request_status, name='api_request_status'),
     path('api/overlay/settings/', views.api_overlay_settings, name='api_overlay_settings'),
+    path('api/site-settings/', views.api_site_settings, name='api_site_settings'),
 
     # Stream request queue dashboard & OBS transparent overlay
     path('requests/manage/', views.request_manage, name='request_manage'),

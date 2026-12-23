@@ -1932,4 +1932,101 @@
             if (e.target === deleteBackdrop) deleteBackdrop.classList.remove('open');
         });
     }
+
+    /* ----------------------------------------------------------------------
+       9. Dark / Light Theme Toggle (persisted in localStorage 'pb_theme')
+       ---------------------------------------------------------------------- */
+    const themeToggleBtn = document.getElementById('theme-toggle-btn');
+    function syncThemeButton() {
+        if (!themeToggleBtn) return;
+        const current = document.documentElement.getAttribute('data-theme') || 'dark';
+        const isLight = current === 'light';
+        themeToggleBtn.textContent = isLight ? '🌙' : '☀️';
+        themeToggleBtn.title = isLight ? '다크 모드로 전환' : '라이트 모드로 전환';
+        themeToggleBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+    }
+    if (themeToggleBtn) {
+        syncThemeButton();
+        themeToggleBtn.addEventListener('click', () => {
+            const current = document.documentElement.getAttribute('data-theme') || 'dark';
+            const next = current === 'light' ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', next);
+            try {
+                localStorage.setItem('pb_theme', next);
+            } catch (e) {}
+            syncThemeButton();
+        });
+    }
+
+    /* ----------------------------------------------------------------------
+       10. Superuser-Only Site Name Editor Modal
+       ---------------------------------------------------------------------- */
+    const openSiteNameBtn = document.getElementById('open-site-name-modal');
+    const siteNameModal = document.getElementById('site-name-modal');
+    const cancelSiteNameBtn = document.getElementById('cancel-site-name-modal');
+    const siteNameForm = document.getElementById('site-name-form');
+    const siteNameInput = document.getElementById('site-name-input');
+    const saveSiteNameBtn = document.getElementById('save-site-name-btn');
+    const brandTitleEl = document.getElementById('site-brand-title');
+    const footerNameEl = document.getElementById('site-footer-name');
+
+    if (openSiteNameBtn && siteNameModal && siteNameForm && siteNameInput) {
+        openSiteNameBtn.addEventListener('click', () => {
+            if (brandTitleEl) {
+                siteNameInput.value = brandTitleEl.textContent.trim();
+            }
+            siteNameModal.classList.add('open');
+            setTimeout(() => siteNameInput.focus(), 40);
+        });
+        if (cancelSiteNameBtn) {
+            cancelSiteNameBtn.addEventListener('click', () => siteNameModal.classList.remove('open'));
+        }
+        siteNameModal.addEventListener('click', (e) => {
+            if (e.target === siteNameModal) siteNameModal.classList.remove('open');
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && siteNameModal.classList.contains('open')) {
+                siteNameModal.classList.remove('open');
+            }
+        });
+
+        siteNameForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const newName = siteNameInput.value.trim();
+            if (!newName) {
+                showToast('사이트 이름을 입력해 주세요.', 'error');
+                return;
+            }
+            if (saveSiteNameBtn) saveSiteNameBtn.disabled = true;
+            try {
+                const resp = await fetch(siteNameForm.dataset.saveUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify({ site_name: newName }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    throw new Error(data.error || '사이트 이름 변경에 실패했습니다.');
+                }
+                const oldName = brandTitleEl ? brandTitleEl.textContent.trim() : '';
+                if (brandTitleEl) brandTitleEl.textContent = data.site_name;
+                if (footerNameEl) footerNameEl.textContent = data.site_name;
+                if (oldName && document.title.includes(oldName)) {
+                    document.title = document.title.replaceAll(oldName, data.site_name);
+                } else if (!document.title) {
+                    document.title = data.site_name;
+                }
+                siteNameModal.classList.remove('open');
+                showToast(data.message || '사이트 이름이 변경되었습니다.');
+            } catch (err) {
+                showToast(err.message || '사이트 이름 변경 실패', 'error');
+            } finally {
+                if (saveSiteNameBtn) saveSiteNameBtn.disabled = false;
+            }
+        });
+    }
 })();

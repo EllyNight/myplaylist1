@@ -11,8 +11,9 @@ venv/
 env/
 
 # Django local database, collected static & uploaded media
-# (초기 151곡은 서버에서 `python manage.py seed_songs`로 적재)
+# (실제 곡/악보 데이터는 Git에 포함하지 않음 — 선택 사항으로 seed_songs 샘플 실행 가능)
 db.sqlite3
+*.sqlite3
 db.sqlite3-journal
 /staticfiles/
 /media/

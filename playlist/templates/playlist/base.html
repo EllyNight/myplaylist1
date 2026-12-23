@@ -2,10 +2,20 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('pb_theme');
+                if (t === 'light' || t === 'dark') {
+                    document.documentElement.setAttribute('data-theme', t);
+                }
+            } catch (e) {}
+        })();
+    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <title>{% block title %}Piano/Band Playlist{% endblock %}</title>
+    <title>{% block title %}{{ site_name }}{% endblock %}</title>
 
     <!-- Fonts: Plus Jakarta Sans, Outfit, Noto Sans KR & Pretendard -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,29 +29,52 @@
 <body>
     <header class="site-header">
         <div class="container header-inner">
-            <a href="{% url 'playlist:song_list' %}" class="brand-link">
-                <span class="brand-icon" aria-hidden="true">
-                    <!-- Piano Keys + Musical Note SVG Icon -->
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <rect x="2.5" y="10.5" width="19" height="10.5" rx="2.2" fill="rgba(255,255,255,0.95)"/>
-                        <line x1="7.2" y1="10.5" x2="7.2" y2="21" stroke="#312E81" stroke-width="1"/>
-                        <line x1="12" y1="10.5" x2="12" y2="21" stroke="#312E81" stroke-width="1"/>
-                        <line x1="16.8" y1="10.5" x2="16.8" y2="21" stroke="#312E81" stroke-width="1"/>
-                        <rect x="5.7" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
-                        <rect x="10.5" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
-                        <rect x="15.3" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
-                        <path d="M13.5 8.5V3.4L19 2.2V6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                        <circle cx="11.8" cy="8.5" r="1.7" fill="#FFFFFF"/>
-                        <circle cx="17.3" cy="7.2" r="1.6" fill="#FFFFFF"/>
+            <div class="brand-wrap">
+                <a href="{% url 'playlist:song_list' %}" class="brand-link">
+                    <span class="brand-icon" aria-hidden="true">
+                        <!-- Piano Keys + Musical Note SVG Icon -->
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <rect x="2.5" y="10.5" width="19" height="10.5" rx="2.2" fill="rgba(255,255,255,0.95)"/>
+                            <line x1="7.2" y1="10.5" x2="7.2" y2="21" stroke="#312E81" stroke-width="1"/>
+                            <line x1="12" y1="10.5" x2="12" y2="21" stroke="#312E81" stroke-width="1"/>
+                            <line x1="16.8" y1="10.5" x2="16.8" y2="21" stroke="#312E81" stroke-width="1"/>
+                            <rect x="5.7" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
+                            <rect x="10.5" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
+                            <rect x="15.3" y="10.5" width="3" height="6" rx="0.8" fill="#1E1B4B"/>
+                            <path d="M13.5 8.5V3.4L19 2.2V6.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                            <circle cx="11.8" cy="8.5" r="1.7" fill="#FFFFFF"/>
+                            <circle cx="17.3" cy="7.2" r="1.6" fill="#FFFFFF"/>
+                        </svg>
+                    </span>
+                    <span class="brand-text-group">
+                        <span class="brand-title" id="site-brand-title">{{ site_name }}</span>
+                        <span class="brand-subtitle">{% if can_view_sheets %}Studio Archive &amp; Sheet Vault{% else %}Studio Music Archive{% endif %}</span>
+                    </span>
+                </a>
+                {% if user.is_authenticated and user.is_superuser %}
+                <button
+                    type="button"
+                    id="open-site-name-modal"
+                    class="brand-edit-btn"
+                    title="사이트 이름 변경 (최상위 관리자 전용)"
+                    aria-label="사이트 이름 변경"
+                >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                     </svg>
-                </span>
-                <span class="brand-text-group">
-                    <span class="brand-title">Piano/Band Playlist</span>
-                    <span class="brand-subtitle">{% if can_view_sheets %}Studio Archive &amp; Sheet Vault{% else %}Studio Music Archive{% endif %}</span>
-                </span>
-            </a>
+                </button>
+                {% endif %}
+            </div>
 
             <nav class="header-actions" aria-label="주 메뉴">
+                <button
+                    type="button"
+                    id="theme-toggle-btn"
+                    class="btn btn-secondary btn-icon-theme"
+                    title="라이트 모드로 전환"
+                    aria-label="테마 전환"
+                >☀️</button>
                 {% if user.is_authenticated %}
                     {% if user.is_staff or user.is_superuser %}
                     <a href="{% url 'playlist:request_manage' %}" class="btn btn-secondary">신청곡 관리</a>
@@ -96,9 +129,37 @@
 
     <footer class="site-footer">
         <div class="container">
-            Piano/Band Playlist &middot; {% if can_view_sheets %}Music Performance Archive &amp; Sheet Music Manager{% else %}Music Performance Archive{% endif %}
+            <span id="site-footer-name">{{ site_name }}</span> &middot; {% if can_view_sheets %}Music Performance Archive &amp; Sheet Music Manager{% else %}Music Performance Archive{% endif %}
         </div>
     </footer>
+
+    {% if user.is_authenticated and user.is_superuser %}
+    <div id="site-name-modal" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="site-name-modal-title">
+        <div class="glass-card confirm-dialog">
+            <h3 id="site-name-modal-title">사이트 이름 변경</h3>
+            <p style="margin-bottom: 14px;">네비게이션 바, 브라우저 제목, 푸터에 표시될 이름을 설정합니다. (최상위 관리자 전용)</p>
+            <form id="site-name-form" data-save-url="{% url 'playlist:api_site_settings' %}">
+                <div class="form-group" style="margin-bottom: 16px;">
+                    <label class="form-label" for="site-name-input">사이트 이름</label>
+                    <input
+                        type="text"
+                        id="site-name-input"
+                        name="site_name"
+                        class="form-input"
+                        value="{{ site_name }}"
+                        maxlength="100"
+                        placeholder="예: My Playlist"
+                        required
+                    >
+                </div>
+                <div class="confirm-actions">
+                    <button type="button" id="cancel-site-name-modal" class="btn btn-secondary">취소</button>
+                    <button type="submit" id="save-site-name-btn" class="btn btn-primary">저장</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
 
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 

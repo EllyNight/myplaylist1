@@ -2,7 +2,8 @@
    Piano/Band Playlist — Dark Studio & Concert Setlist Theme
    ========================================================================== */
 
-:root {
+:root,
+[data-theme="dark"] {
     --bg-base: #0B0E14;
     --bg-elevated: #111622;
     --bg-card: rgba(20, 25, 35, 0.78);
@@ -3000,4 +3001,358 @@ button, input, select, textarea {
     .overlay-range-grid {
         grid-template-columns: 1fr;
     }
+}
+
+/* =========================================================================
+   Brand Edit Button & Theme Toggle Button
+   ========================================================================= */
+.brand-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.brand-edit-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-secondary);
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all var(--transition);
+}
+
+.brand-edit-btn:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.12);
+    border-color: var(--border-strong);
+}
+
+.btn-icon-theme {
+    padding: 0 12px;
+    min-width: 40px;
+    height: 38px;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+/* =========================================================================
+   Light Theme Overrides ([data-theme="light"])
+   OBS Overlay (/overlay/requests/) intentionally uses its own isolated styles
+   ========================================================================= */
+[data-theme="light"] {
+    color-scheme: light;
+
+    --bg-base: #F4F6FB;
+    --bg-elevated: #FFFFFF;
+    --bg-card: rgba(255, 255, 255, 0.92);
+    --bg-card-solid: #FFFFFF;
+    --bg-card-hover: #F8FAFC;
+    --bg-input: #FFFFFF;
+
+    --border-subtle: rgba(15, 23, 42, 0.1);
+    --border-strong: rgba(15, 23, 42, 0.2);
+    --border-accent: rgba(79, 70, 229, 0.45);
+
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+
+    --emerald: #059669;
+    --emerald-bg: rgba(16, 185, 129, 0.12);
+    --emerald-border: rgba(5, 150, 105, 0.32);
+
+    --amber: #D97706;
+    --amber-bg: rgba(245, 158, 11, 0.14);
+    --amber-border: rgba(217, 119, 6, 0.36);
+
+    --indigo-bg: rgba(99, 102, 241, 0.12);
+    --indigo-border: rgba(99, 102, 241, 0.3);
+
+    --sky-bg: rgba(14, 165, 233, 0.12);
+    --sky-border: rgba(14, 165, 233, 0.32);
+
+    --purple: #7C3AED;
+    --purple-bg: rgba(124, 58, 237, 0.1);
+    --purple-border: rgba(124, 58, 237, 0.3);
+
+    --rose: #E11D48;
+    --rose-bg: rgba(244, 63, 94, 0.1);
+    --rose-border: rgba(225, 29, 72, 0.3);
+
+    --shadow-card: 0 10px 28px rgba(15, 23, 42, 0.08);
+    --shadow-glow: 0 0 24px rgba(99, 102, 241, 0.14);
+}
+
+[data-theme="light"] body {
+    background-image:
+        radial-gradient(ellipse 70% 45% at 15% -5%, rgba(99, 102, 241, 0.1), transparent 65%),
+        radial-gradient(ellipse 60% 40% at 85% 0%, rgba(56, 189, 248, 0.09), transparent 60%);
+}
+
+[data-theme="light"] .site-header {
+    background: rgba(255, 255, 255, 0.86);
+    box-shadow: 0 1px 0 var(--border-subtle);
+}
+
+[data-theme="light"] .brand-title {
+    background: linear-gradient(135deg, #1E293B 15%, #4F46E5 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+[data-theme="light"] .brand-edit-btn,
+[data-theme="light"] .btn-secondary {
+    background: #FFFFFF;
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme="light"] .brand-edit-btn:hover,
+[data-theme="light"] .btn-secondary:hover {
+    background: #F1F5F9;
+    border-color: rgba(15, 23, 42, 0.28);
+}
+
+[data-theme="light"] .btn-ghost {
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] .btn-ghost:hover {
+    background: rgba(15, 23, 42, 0.06);
+    color: var(--text-primary);
+}
+
+[data-theme="light"] .btn-emerald {
+    color: #047857;
+    background: rgba(16, 185, 129, 0.14);
+}
+
+[data-theme="light"] .btn-amber {
+    color: #B45309;
+    background: rgba(245, 158, 11, 0.16);
+}
+
+[data-theme="light"] .btn-danger {
+    color: #BE123C;
+    background: rgba(244, 63, 94, 0.12);
+}
+
+[data-theme="light"] .btn-ai {
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.14) 0%, rgba(14, 165, 233, 0.14) 100%);
+    border-color: rgba(124, 58, 237, 0.35);
+    color: #5B21B6;
+}
+
+[data-theme="light"] .btn-ai:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.24) 0%, rgba(14, 165, 233, 0.22) 100%);
+    color: #4C1D95;
+}
+
+[data-theme="light"] .alert-success { color: #065F46; background: rgba(16, 185, 129, 0.14); }
+[data-theme="light"] .alert-warning { color: #92400E; background: rgba(245, 158, 11, 0.16); }
+[data-theme="light"] .alert-error { color: #9F1239; background: rgba(244, 63, 94, 0.12); }
+
+[data-theme="light"] .toast {
+    background: rgba(255, 255, 255, 0.98);
+    color: var(--text-primary);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .stat-total .stat-value { color: #4F46E5; }
+[data-theme="light"] .stat-sheets .stat-value { color: #059669; }
+[data-theme="light"] .stat-ready .stat-value { color: #0284C7; }
+[data-theme="light"] .stat-setlist .stat-value { color: #D97706; }
+
+[data-theme="light"] .search-clear-btn:hover {
+    background: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="light"] .view-toggle-btn.active {
+    background: rgba(79, 70, 229, 0.14);
+    color: #3730A3;
+}
+
+[data-theme="light"] .filter-chip {
+    background: #FFFFFF;
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] .filter-chip:hover {
+    background: #F1F5F9;
+    color: var(--text-primary);
+}
+
+[data-theme="light"] .filter-chip.active {
+    color: #FFFFFF;
+}
+
+[data-theme="light"] .filter-chip.chip-emerald.active { color: #065F46; background: rgba(16, 185, 129, 0.2); }
+[data-theme="light"] .filter-chip.chip-amber.active { color: #92400E; background: rgba(245, 158, 11, 0.22); }
+[data-theme="light"] .filter-chip.chip-genre-KPOP.active { color: #9D174D; background: rgba(244, 114, 182, 0.22); }
+[data-theme="light"] .filter-chip.chip-genre-JPOP.active { color: #115E59; background: rgba(45, 212, 191, 0.22); }
+[data-theme="light"] .filter-chip.chip-genre-POP.active { color: #9A3412; background: rgba(251, 146, 60, 0.22); }
+[data-theme="light"] .filter-chip.chip-genre-OTHER.active { color: #334155; background: rgba(148, 163, 184, 0.26); }
+
+[data-theme="light"] .badge-cat-PIANO { color: #0369A1; background: rgba(14, 165, 233, 0.12); border-color: rgba(14, 165, 233, 0.3); }
+[data-theme="light"] .badge-cat-BAND { color: #BE123C; background: rgba(244, 63, 94, 0.1); border-color: rgba(244, 63, 94, 0.28); }
+[data-theme="light"] .badge-cat-BOTH { color: #4338CA; background: rgba(99, 102, 241, 0.12); border-color: rgba(99, 102, 241, 0.3); }
+[data-theme="light"] .badge-cat-VOCAL { color: #6D28D9; background: rgba(124, 58, 237, 0.1); border-color: rgba(124, 58, 237, 0.28); }
+[data-theme="light"] .badge-genre-KPOP { color: #BE185D; background: rgba(236, 72, 153, 0.12); border-color: rgba(236, 72, 153, 0.3); }
+[data-theme="light"] .badge-genre-JPOP { color: #0F766E; background: rgba(20, 184, 166, 0.12); border-color: rgba(20, 184, 166, 0.32); }
+[data-theme="light"] .badge-genre-POP { color: #C2410C; background: rgba(249, 115, 22, 0.12); border-color: rgba(249, 115, 22, 0.32); }
+[data-theme="light"] .badge-genre-OTHER { color: #475569; background: rgba(100, 116, 139, 0.12); border-color: rgba(100, 116, 139, 0.28); }
+[data-theme="light"] .badge-status-READY { color: #047857; }
+[data-theme="light"] .badge-status-PRACTICING { color: #0369A1; }
+[data-theme="light"] .badge-status-PLANNED { color: #475569; background: rgba(100, 116, 139, 0.12); border-color: rgba(100, 116, 139, 0.24); }
+[data-theme="light"] .badge-sheet { color: #047857; }
+[data-theme="light"] .badge-meta { background: rgba(15, 23, 42, 0.05); color: var(--text-secondary); }
+[data-theme="light"] .badge-setlist-readonly { color: #B45309; }
+
+[data-theme="light"] .song-edit-link,
+[data-theme="light"] .star-btn {
+    background: rgba(15, 23, 42, 0.04);
+}
+
+[data-theme="light"] .star-btn:hover {
+    background: rgba(15, 23, 42, 0.09);
+}
+
+[data-theme="light"] .star-btn.active {
+    background: rgba(245, 158, 11, 0.16);
+}
+
+[data-theme="light"] .bulk-action-bar,
+[data-theme="light"] .bulk-bar-inner {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: var(--border-strong);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .bulk-select,
+[data-theme="light"] .bulk-select option,
+[data-theme="light"] .form-input,
+[data-theme="light"] .form-select,
+[data-theme="light"] .form-textarea,
+[data-theme="light"] .status-quick-select {
+    background-color: #FFFFFF;
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+}
+
+[data-theme="light"] .meta-tile,
+[data-theme="light"] .memo-box,
+[data-theme="light"] .sheet-card-header,
+[data-theme="light"] .req-card,
+[data-theme="light"] .overlay-range-row,
+[data-theme="light"] .overlay-color-chip {
+    background: #F8FAFC;
+    border-color: var(--border-subtle);
+}
+
+[data-theme="light"] .memo-link {
+    color: #0284C7;
+}
+
+[data-theme="light"] .part-checkbox-pill {
+    background: #FFFFFF;
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] .dropzone {
+    background: #F8FAFC;
+    border-color: rgba(79, 70, 229, 0.3);
+}
+
+[data-theme="light"] .dropzone:hover,
+[data-theme="light"] .dropzone.drag-over {
+    background: rgba(99, 102, 241, 0.08);
+}
+
+[data-theme="light"] .pdf-toolbar {
+    background: #F1F5F9;
+    border-bottom-color: var(--border-subtle);
+}
+
+[data-theme="light"] .pdf-mode-group {
+    background: #E2E8F0;
+}
+
+[data-theme="light"] .pdf-mode-btn {
+    color: #334155;
+}
+
+[data-theme="light"] .pdf-mode-btn:hover {
+    color: #0F172A;
+    background: rgba(255, 255, 255, 0.6);
+}
+
+[data-theme="light"] .pdf-page-info {
+    background: rgba(15, 23, 42, 0.08);
+    color: var(--text-primary);
+}
+
+[data-theme="light"] .sheet-order-badge {
+    background: rgba(15, 23, 42, 0.08);
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] .overlay-pos-btn {
+    background: #FFFFFF;
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] .overlay-pos-btn:hover {
+    background: #F1F5F9;
+    color: var(--text-primary);
+}
+
+[data-theme="light"] .overlay-pos-btn.active {
+    color: #FFFFFF;
+}
+
+[data-theme="light"] .overlay-url-input {
+    color: #0284C7;
+}
+
+[data-theme="light"] .confirm-backdrop {
+    background: rgba(15, 23, 42, 0.45);
+}
+
+[data-theme="light"] .confirm-dialog {
+    background: #FFFFFF;
+    color: var(--text-primary);
+}
+
+[data-theme="light"] .site-footer {
+    color: var(--text-muted);
+    border-top-color: var(--border-subtle);
+}
+
+[data-theme="light"] .auth-card {
+    background: rgba(255, 255, 255, 0.96);
+}
+
+[data-theme="light"] .req-card-playing {
+    background: rgba(16, 185, 129, 0.08);
+    border-color: rgba(5, 150, 105, 0.35);
+}
+
+[data-theme="light"] .req-song-link {
+    color: #4F46E5;
+}
+
+[data-theme="light"] .overlay-save-status {
+    color: #059669;
+}
+
+[data-theme="light"] .overlay-save-status.is-error {
+    color: #BE123C;
 }
