@@ -88,10 +88,11 @@ flowchart TD
     ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
     ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
     ├── utils.py                      # can_view_sheets(user) 악보 열람 권한 통합 헬퍼
-    ├── context_processors.py         # 전 템플릿 can_view_sheets 및 site_name 컨텍스트 프로세서
-    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마 테스트 (23개)
+    ├── context_processors.py         # 전 템플릿 can_view_sheets, site_name, is_live, auto_approve_requests 컨텍스트 프로세서
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지 테스트 (25개)
     ├── services/
     │   ├── __init__.py
+    │   ├── chzzk.py                  # 치지직(CHZZK) live-status 감지 서비스 (urllib.request + 60초 캐싱)
     │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
     ├── templatetags/
     │   ├── __init__.py
@@ -104,7 +105,8 @@ flowchart TD
     │   ├── 0005_song_genre.py            # 곡 장르(KPOP/JPOP/POP/OTHER) 필드 추가
     │   ├── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
     │   ├── 0007_overlaysetting.py        # OBS 오버레이 커스텀 설정(OverlaySetting) 추가
-    │   └── 0008_sitesetting.py           # 동적 사이트 이름 설정(SiteSetting) 추가
+    │   ├── 0008_sitesetting.py           # 동적 사이트 이름 설정(SiteSetting) 추가
+    │   └── 0009_sitesetting_auto_approve_requests_and_more.py # 치지직 방송 감지/승인 모드 필드 및 SongRequest PENDING 추가
     ├── management/commands/
     │   └── seed_songs.py             # 선택 사항 샘플 2곡 멱등 적재 커맨드 (get_or_create)
     ├── templates/playlist/
@@ -210,6 +212,8 @@ erDiagram
 | `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (상위 10곡, 악보 정보 미포함 JSON) |
 | `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING` 신청곡 큐 + `settings`(OBS 오버레이 설정) JSON |
 | `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 관리자 | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
+| `/api/requests/public-add/` | POST | `api_requests_public_add` (`playlist:api_requests_public_add`) | 공개 (방송 중 한정) | 비로그인 방문자 곡 신청 (30초 쿨타임, 자동=`WAITING`/수동=`PENDING` 분기) |
+| `/api/stream-settings/` | POST | `api_stream_settings` (`playlist:api_stream_settings`) | 관리자(항상 403) | 치지직 채널 ID·자동 감지·수동 강제 ON·자동/수동 승인 모드 저장 |
 | `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 관리자 | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING`) |
 | `/api/overlay/settings/` | POST | `api_overlay_settings` (`playlist:api_overlay_settings`) | 관리자(항상 403) | OBS 오버레이 위치·여백·색상·투명도·글자 크기·표시 곡 수 검증/저장 |
 | `/api/site-settings/` | POST | `api_site_settings` (`playlist:api_site_settings`) | **최상위 관리자(`is_superuser`)** | 동적 `site_name` 검증/저장 (`is_staff`만 있는 계정·비로그인 `403`) |
@@ -279,7 +283,7 @@ erDiagram
 - **연주 메모 자동 하이퍼링크:** `playlist/templatetags/playlist_extras.py`의 `linkify_memo` 필터가 `http://`, `https://`, `www.` URL을 자동 감지해 `target="_blank" rel="noopener noreferrer"` 링크(`.memo-link`, `#38BDF8`, `word-break: break-all`)로 변환하며, 끝 문장부호 분리·HTML 이스케이프·`<br>` 줄바꿈을 유지해 XSS를 방지합니다.
 - **이미지 악보:** 고해상도 미리보기 + 클릭 시 전체화면 라이트박스(확대/축소 `40%–260%`, 이전/다음 이동, 키보드 단축키 `Esc`, `←/→`, `+/-`, `0`).
 - **PDF 악보:** PDF.js CDN(`pdfjs-dist@3.11.174`) 기반 `createPdfViewer()` 커스텀 뷰어로 **가로 1쪽(기본)**, **가로 2쪽(펼침)**, **세로 스크롤** 3가지 보기 모드를 지원합니다(`localStorage` `pb_pdf_view_mode` 기억). 이전/다음 이동, 현재 페이지 표시, 확대/축소(`50%–240%`), 키보드(`←`/`→`), 터치 스와이프, 스테이지 좌/우 클릭 넘김과 CDN 로딩 실패 시 `<iframe>` 폴백, 새 탭 전체화면/다운로드 버튼을 제공합니다.
-- **연주 모드 (Performance Mode):** Fullscreen API로 모든 악보(이미지+PDF)를 한 번에 넘기며 볼 수 있으며, PDF 악보에서도 가로 1쪽/2쪽/세로 모드 전환·페이지 넘김·확대/축소가 그대로 연동됩니다. 상단바 숨기기/보이기 토글을 지원해 태블릿 연주 환경에 최적화되어 있습니다.
+- **연주 모드 (Performance Mode — 태블릿·모바일·PC 반응형 전체화면):** `:fullscreen` / `:-webkit-full-screen` 및 `100dvh` 기반 여백 없는 전체화면 뷰어로, **화면 맞춤(Fit Page)**, **가로 꽉 채우기(Fit Width)**, **2페이지 양면(PDF 전용)** 모드를 지원합니다(`localStorage` `pb_perf_fit_mode`). 상단·하단 컨트롤 바는 `position: fixed` 플로팅 오버레이로 동작하며 악보 중앙 터치로 숨김/표시 토글, 좌/우 터치·스와이프로 페이지 넘김이 가능하고, 창 크기 변경(`resize`)·화면 회전(`orientationchange`)·전체화면 전환(`fullscreenchange`) 시 악보 해상도를 즉시 재계산합니다.
 - **다중 드래그 앤 드롭 업로드:** `DataTransfer` 객체로 여러 파일을 스테이징하며 파일별 악보 라벨을 업로드 전에 편집하거나 개별 제외할 수 있습니다. 클라이언트에서도 비허용 확장자 및 `15MB` 초과 파일을 즉시 차단·안내하며, 백엔드 `validate_sheet_file`로 이중 검증합니다.
 - **등록 악보 일괄 관리 (`[data-sheet-manager]`):** 곡 상세와 수정 페이지 모두에서 `악보 전체 선택` 체크박스, 선택 개수 표시, `선택 삭제` 버튼으로 여러 악보를 한 번에 삭제할 수 있습니다.
 
@@ -346,7 +350,7 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 23개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 25개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -370,6 +374,8 @@ python manage.py test playlist -v 2
 21. `SiteSetting` 최상위 관리자(`is_superuser`) 전용 사이트 이름 변경 권한(`is_staff` 차단) 및 전역 템플릿 반영 검증
 22. 다크/라이트 모드 테마 토글(`pb_theme`, FOUC 방지 인라인 스크립트) 및 OBS 오버레이 투명 배경 격리 검증
 23. 신청곡 관리 페이지(`/requests/manage/`) 연결/자유 신청곡 렌더링 및 DB 미마이그레이션 방어 검증
+24. 치지직(`CHZZK`) 방송 감지(`OPEN`/`CLOSE`/`URLError` 방어) 및 60초 캐싱 검증
+25. 비로그인 곡 신청(오프라인 `403`, 자동 승인 `WAITING` / 수동 승인 `PENDING`, 30초 쿨타임 `429`, 승인 대기열 및 `/api/requests/queue/` 제외) 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

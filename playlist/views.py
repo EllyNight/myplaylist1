@@ -4,11 +4,13 @@ import json
 import mimetypes
 import os
 import re
+import time
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.db.models import Count, F, Max, Q
 from django.db.utils import OperationalError, ProgrammingError
 from django.http import FileResponse, Http404, JsonResponse
@@ -20,6 +22,7 @@ from django.views.decorators.http import require_POST
 
 from .forms import SongForm, validate_uploaded_sheet
 from .models import ALLOWED_SHEET_EXTENSIONS, OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest
+from .services.chzzk import get_live_state, invalidate_chzzk_cache
 from .services.sheet_scanner import SheetScanError, get_gemini_api_key, scan_song_sheet
 from .utils import can_view_sheets
 
@@ -1181,6 +1184,164 @@ def api_requests_add(request):
     return JsonResponse({'ok': True, 'request': _serialize_song_request(req)}, status=201)
 
 
+PUBLIC_REQUEST_COOLDOWN_SECONDS = 30
+
+
+def _get_client_ip(request):
+    xff = (request.META.get('HTTP_X_FORWARDED_FOR') or '').strip()
+    if xff:
+        return xff.split(',')[0].strip()
+    return (request.META.get('REMOTE_ADDR') or 'unknown').strip()
+
+
+@require_POST
+def api_requests_public_add(request):
+    """비로그인 방문자 포함 공개 곡 신청 API (방송 중일 때만 허용, 30초 쿨타임, 자동/수동 승인 분기)."""
+    live_state = get_live_state()
+    if not live_state['is_live']:
+        return JsonResponse(
+            {'ok': False, 'error': '현재 방송 중이 아니어서 곡을 신청할 수 없습니다.'},
+            status=403,
+        )
+
+    now = time.time()
+    ip_key = f'pub_req_cd_ip:{_get_client_ip(request)}'
+    last_ip_ts = cache.get(ip_key)
+    last_sess_ts = request.session.get('last_public_request_ts')
+    last_ts = max(
+        float(last_ip_ts) if last_ip_ts else 0.0,
+        float(last_sess_ts) if last_sess_ts else 0.0,
+    )
+    elapsed = now - last_ts
+    if last_ts and elapsed < PUBLIC_REQUEST_COOLDOWN_SECONDS:
+        remaining = max(1, int(PUBLIC_REQUEST_COOLDOWN_SECONDS - elapsed + 0.999))
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': f'도배 방지를 위해 {remaining}초 후에 다시 신청할 수 있습니다.',
+                'cooldown_remaining': remaining,
+            },
+            status=429,
+        )
+
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'ok': False, 'error': 'JSON 객체 형식이어야 합니다.'}, status=400)
+    else:
+        payload = request.POST
+
+    requester = str(payload.get('requester') or '').strip()[:100]
+    message = str(payload.get('message') or '').strip()[:200]
+    raw_song_id = payload.get('song_id')
+    query = str(payload.get('query') or payload.get('song_title') or '').strip()
+
+    if not requester:
+        return JsonResponse({'ok': False, 'error': '시청자 닉네임을 입력해 주세요.'}, status=400)
+
+    matched_song = None
+    if raw_song_id not in (None, ''):
+        try:
+            matched_song = Song.objects.filter(pk=int(raw_song_id)).first()
+        except (TypeError, ValueError):
+            matched_song = None
+        if not matched_song and not query:
+            return JsonResponse({'ok': False, 'error': '선택한 곡을 찾을 수 없습니다.'}, status=404)
+
+    if not matched_song:
+        if not query:
+            return JsonResponse({'ok': False, 'error': '신청할 곡을 선택하거나 제목을 입력해 주세요.'}, status=400)
+        matched_song = _match_song_by_query(query)
+
+    song_title = matched_song.title if matched_song else query[:200]
+
+    auto_approve = bool(live_state['auto_approve_requests'])
+    initial_status = SongRequest.Status.WAITING if auto_approve else SongRequest.Status.PENDING
+    msg = (
+        '신청이 완료되었습니다! (오버레이에 바로 반영됩니다)'
+        if auto_approve
+        else '신청이 접수되었습니다! (스트리머 승인 후 반영됩니다)'
+    )
+
+    req = SongRequest.objects.create(
+        song=matched_song,
+        song_title=song_title,
+        requester=requester,
+        message=message,
+        status=initial_status,
+    )
+
+    cache.set(ip_key, now, PUBLIC_REQUEST_COOLDOWN_SECONDS)
+    request.session['last_public_request_ts'] = now
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'request': _serialize_song_request(req),
+            'auto_approved': auto_approve,
+            'message': msg,
+        },
+        status=201,
+    )
+
+
+@api_login_required
+@require_POST
+def api_stream_settings(request):
+    """관리자 전용 치지직 방송 감지 및 신청곡 승인 모드 설정 API."""
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'ok': False, 'error': 'JSON 객체 형식이어야 합니다.'}, status=400)
+    else:
+        payload = request.POST
+
+    setting = SiteSetting.get_solo()
+    old_channel_id = (setting.chzzk_channel_id or '').strip()
+    update_fields = ['updated_at']
+    force_refresh = bool(payload.get('refresh_chzzk'))
+
+    def _parse_bool(val):
+        if isinstance(val, bool):
+            return val
+        return str(val).strip().lower() in {'1', 'true', 'yes', 'on'}
+
+    if 'chzzk_channel_id' in payload:
+        new_cid = str(payload.get('chzzk_channel_id') or '').strip()[:100]
+        setting.chzzk_channel_id = new_cid
+        update_fields.append('chzzk_channel_id')
+        if new_cid != old_channel_id:
+            invalidate_chzzk_cache(old_channel_id)
+            invalidate_chzzk_cache(new_cid)
+            force_refresh = True
+
+    for field in ('auto_detect_live', 'manual_live_override', 'auto_approve_requests'):
+        if field in payload:
+            setattr(setting, field, _parse_bool(payload.get(field)))
+            update_fields.append(field)
+
+    if len(update_fields) > 1:
+        setting.save(update_fields=update_fields)
+
+    if force_refresh:
+        invalidate_chzzk_cache(setting.chzzk_channel_id)
+
+    state = get_live_state(force_refresh=force_refresh)
+    return JsonResponse(
+        {
+            'ok': True,
+            'state': state,
+            'message': '방송 감지 및 승인 모드 설정이 반영되었습니다.',
+        }
+    )
+
+
 @csrf_exempt
 @require_POST
 def api_request_status(request, req_id):
@@ -1212,6 +1373,11 @@ def api_request_status(request, req_id):
 def request_manage(request):
     """방송용 신청곡 큐 관리 대시보드 (관리자 로그인 필수)."""
     try:
+        pending_requests = list(
+            SongRequest.objects.select_related('song')
+            .filter(status=SongRequest.Status.PENDING)
+            .order_by('created_at', 'id')
+        )
         playing_requests = list(
             SongRequest.objects.select_related('song')
             .filter(status=SongRequest.Status.PLAYING)
@@ -1228,26 +1394,30 @@ def request_manage(request):
             .order_by('-created_at', '-id')[:20]
         )
         counts = {
+            'pending': len(pending_requests),
             'playing': len(playing_requests),
             'waiting': len(waiting_requests),
             'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
             'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
         }
     except (OperationalError, ProgrammingError):
+        pending_requests = []
         playing_requests = []
         waiting_requests = []
         recent_requests = []
-        counts = {'playing': 0, 'waiting': 0, 'done': 0, 'skipped': 0}
+        counts = {'pending': 0, 'playing': 0, 'waiting': 0, 'done': 0, 'skipped': 0}
         messages.warning(
             request,
             '신청곡 데이터베이스 테이블이 아직 준비되지 않았습니다. 서버에서 python manage.py migrate를 실행해 주세요.',
         )
 
     context = {
+        'pending_requests': pending_requests,
         'playing_requests': playing_requests,
         'waiting_requests': waiting_requests,
         'recent_requests': recent_requests,
         'counts': counts,
+        'stream_state': get_live_state(),
         'overlay_settings': OverlaySetting.get_solo_dict(),
         'overlay_url': request.build_absolute_uri(reverse('playlist:request_overlay')),
     }

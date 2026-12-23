@@ -264,6 +264,7 @@ def ensure_user_profile(sender, instance, created, **kwargs):
 
 class SongRequest(models.Model):
     class Status(models.TextChoices):
+        PENDING = 'PENDING', '승인대기'
         WAITING = 'WAITING', '대기중'
         PLAYING = 'PLAYING', '연주중'
         DONE = 'DONE', '완료'
@@ -373,6 +374,24 @@ class SiteSetting(models.Model):
         default='My Playlist',
         verbose_name='사이트 이름',
     )
+    chzzk_channel_id = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        verbose_name='치지직 채널 ID',
+    )
+    auto_detect_live = models.BooleanField(
+        default=True,
+        verbose_name='치지직 자동 방송 감지',
+    )
+    manual_live_override = models.BooleanField(
+        default=False,
+        verbose_name='수동 방송 ON (강제 활성화)',
+    )
+    auto_approve_requests = models.BooleanField(
+        default=True,
+        verbose_name='신청곡 자동 승인',
+    )
     updated_at = models.DateTimeField(auto_now=True, verbose_name='수정일')
 
     class Meta:
@@ -381,6 +400,23 @@ class SiteSetting(models.Model):
 
     def __str__(self):
         return self.site_name
+
+    @classmethod
+    def get_stream_defaults(cls):
+        return {
+            'chzzk_channel_id': '',
+            'auto_detect_live': True,
+            'manual_live_override': False,
+            'auto_approve_requests': True,
+        }
+
+    def to_stream_dict(self):
+        return {
+            'chzzk_channel_id': (self.chzzk_channel_id or '').strip(),
+            'auto_detect_live': bool(self.auto_detect_live),
+            'manual_live_override': bool(self.manual_live_override),
+            'auto_approve_requests': bool(self.auto_approve_requests),
+        }
 
     @classmethod
     def get_solo(cls):

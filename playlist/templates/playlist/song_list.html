@@ -3,6 +3,14 @@
 {% block title %}{{ site_name }} — 연주 아카이브{% endblock %}
 
 {% block content %}
+{% if is_live %}
+<div id="live-status-banner" class="live-banner" role="status" aria-live="polite">
+    <span class="live-dot" aria-hidden="true"></span>
+    <strong>🔴 LIVE 방송 중 · 곡 신청 가능</strong>
+    <span class="live-banner-sub">{% if auto_approve_requests %}신청곡이 대기열과 오버레이에 바로 반영됩니다.{% else %}스트리머 승인 후 대기열에 반영됩니다.{% endif %}</span>
+</div>
+{% endif %}
+
 <!-- Top Summary Stats Bar -->
 <section class="stats-grid {% if not can_view_sheets %}stats-grid-3{% endif %}" aria-label="플레이리스트 요약 통계">
     <button type="button" class="stat-card stat-total" data-stat-shortcut="all" title="전체 곡 보기">
@@ -74,7 +82,7 @@
                 type="search"
                 id="playlist-search"
                 class="search-input"
-                placeholder="곡 제목 또는 아티스트 실시간 검색... (예: 요루시카, Lemon, 10cm)"
+                placeholder="곡 제목 또는 아티스트 실시간 검색..."
                 value="{{ initial_filters.q }}"
                 autocomplete="off"
             >
@@ -183,7 +191,7 @@
 <!-- Song List / Card Grid Container -->
 <section
     id="songs-container"
-    class="songs-container view-list {% if user.is_staff or user.is_superuser %}is-admin-mode{% endif %}"
+    class="songs-container view-list {% if user.is_staff or user.is_superuser %}is-admin-mode{% endif %} {% if is_live %}is-live-mode{% endif %}"
     data-init-q="{{ initial_filters.q }}"
     data-init-genre="{{ initial_filters.genre }}"
     data-init-category="{{ initial_filters.category }}"
@@ -282,6 +290,19 @@
             <span class="badge badge-meta">{{ song.bpm }} BPM</span>
             {% endif %}
         </div>
+
+        {% if is_live %}
+        <button
+            type="button"
+            class="btn btn-live-request btn-sm song-request-btn"
+            data-open-song-request
+            data-song-id="{{ song.pk }}"
+            data-song-title="{{ song.title }}"
+            data-song-artist="{{ song.artist }}"
+        >
+            🎵 신청하기
+        </button>
+        {% endif %}
 
         {% if user.is_staff or user.is_superuser %}
         <a href="{% url 'playlist:song_edit' song.pk %}" class="song-edit-link" title="곡 수정" aria-label="{{ song.title }} 수정">

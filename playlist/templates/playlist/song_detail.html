@@ -10,6 +10,14 @@
 {% endblock %}
 
 {% block content %}
+{% if is_live %}
+<div id="live-status-banner" class="live-banner" role="status" aria-live="polite">
+    <span class="live-dot" aria-hidden="true"></span>
+    <strong>🔴 LIVE 방송 중 · 곡 신청 가능</strong>
+    <span class="live-banner-sub">{% if auto_approve_requests %}신청곡이 대기열과 오버레이에 바로 반영됩니다.{% else %}스트리머 승인 후 대기열에 반영됩니다.{% endif %}</span>
+</div>
+{% endif %}
+
 <!-- Top Breadcrumb & Prev/Next Song Nav -->
 <div class="detail-nav">
     <a href="{% url 'playlist:song_list' %}" class="btn btn-secondary btn-sm">
@@ -56,6 +64,19 @@
         </div>
 
         <div class="detail-hero-actions">
+            {% if is_live %}
+            <button
+                type="button"
+                class="btn btn-live-request"
+                data-open-song-request
+                data-song-id="{{ song.pk }}"
+                data-song-title="{{ song.title }}"
+                data-song-artist="{{ song.artist }}"
+            >
+                🎵 신청하기
+            </button>
+            {% endif %}
+
             {% if user.is_staff or user.is_superuser %}
             <button
                 type="button"
@@ -437,10 +458,9 @@
     </div>
 </div>
 
-<!-- Performance Mode Overlay (Fullscreen Focus Viewer) -->
-<div id="performance-modal" class="overlay-modal" role="dialog" aria-modal="true" aria-label="연주 모드 악보 뷰어">
-    <button type="button" id="perf-restore-hud" class="btn btn-secondary btn-sm hud-restore-btn">컨트롤 보이기</button>
-    <div class="overlay-topbar">
+<!-- Performance Mode Overlay (Responsive Fullscreen Focus Viewer) -->
+<div id="performance-modal" class="overlay-modal perf-modal perf-fit-page" role="dialog" aria-modal="true" aria-label="연주 모드 악보 뷰어">
+    <div class="overlay-topbar perf-topbar" id="perf-topbar">
         <div class="overlay-title-group">
             <span class="badge badge-cat-{{ song.category }}">연주 모드</span>
             <span class="overlay-title">{{ song.title }} — {{ song.artist }}</span>
@@ -448,31 +468,39 @@
             {% if song.bpm %}<span class="badge badge-meta">{{ song.bpm }} BPM</span>{% endif %}
         </div>
         <div class="overlay-controls">
-            <span class="badge badge-sheet" id="perf-counter">1 / {{ sheets|length }}</span>
             <select id="perf-sheet-select" class="sort-select" style="height: 34px; font-size: 0.82rem;" aria-label="악보 선택">
                 {% for sheet in sheets %}
                 <option value="{{ forloop.counter0 }}">#{{ sheet.order }} {{ sheet.label }}</option>
                 {% endfor %}
             </select>
-            <div class="pdf-mode-group perf-pdf-mode-group" id="perf-pdf-mode-group" role="group" aria-label="연주 모드 PDF 보기 방식" style="display: none;">
-                <button type="button" class="pdf-mode-btn active" data-perf-pdf-mode="single">가로 1쪽</button>
-                <button type="button" class="pdf-mode-btn" data-perf-pdf-mode="spread">가로 2쪽</button>
-                <button type="button" class="pdf-mode-btn" data-perf-pdf-mode="vertical">세로</button>
+            <div class="pdf-mode-group perf-pdf-mode-group" id="perf-fit-mode-group" role="group" aria-label="연주 모드 화면 맞춤">
+                <button type="button" class="pdf-mode-btn active" data-perf-fit-mode="fit-page">화면 맞춤</button>
+                <button type="button" class="pdf-mode-btn" data-perf-fit-mode="fit-width">가로 꽉 채우기</button>
+                <button type="button" class="pdf-mode-btn" data-perf-fit-mode="spread" id="perf-spread-btn">2페이지 양면</button>
             </div>
-            <span class="badge badge-meta" id="perf-pdf-page-info" style="display: none;">- / -</span>
             <span id="perf-zoom-group" style="display: inline-flex; gap: 6px;">
                 <button type="button" id="perf-zoom-out" class="btn btn-secondary btn-sm">-</button>
                 <button type="button" id="perf-zoom-reset" class="btn btn-secondary btn-sm"><span id="perf-zoom-display">100%</span></button>
                 <button type="button" id="perf-zoom-in" class="btn btn-secondary btn-sm">+</button>
             </span>
+            <button type="button" id="perf-fullscreen-btn" class="btn btn-secondary btn-sm">전체화면</button>
             <a href="#" target="_blank" rel="noopener noreferrer" id="perf-open-tab" class="btn btn-secondary btn-sm" style="display: none;">새 탭</a>
-            <button type="button" id="perf-toggle-hud" class="btn btn-secondary btn-sm">상단바 숨기기</button>
+            <button type="button" id="perf-toggle-hud" class="btn btn-secondary btn-sm">컨트롤 숨김</button>
             <button type="button" id="perf-close" class="btn btn-danger btn-sm">종료 (Esc)</button>
         </div>
     </div>
-    <div class="overlay-stage" id="perf-stage"></div>
+    <div class="overlay-stage perf-stage" id="perf-stage"></div>
     <button type="button" id="perf-prev" class="perf-nav-btn prev" aria-label="이전 악보">&lsaquo;</button>
     <button type="button" id="perf-next" class="perf-nav-btn next" aria-label="다음 악보">&rsaquo;</button>
+    <div class="perf-bottombar" id="perf-bottombar" role="region" aria-label="연주 모드 페이지 이동">
+        <button type="button" id="perf-bottom-prev" class="btn btn-secondary btn-sm">&lsaquo; 이전</button>
+        <span class="perf-bottom-status">
+            <span class="badge badge-sheet" id="perf-counter">1 / {{ sheets|length }}</span>
+            <span class="badge badge-meta" id="perf-pdf-page-info" style="display: none;">- / -</span>
+        </span>
+        <button type="button" id="perf-bottom-next" class="btn btn-secondary btn-sm">다음 &rsaquo;</button>
+        <span class="perf-hud-hint">중앙 터치로 컨트롤 숨김/표시</span>
+    </div>
 </div>
 {% endif %}
 

@@ -112,4 +112,11 @@ class OverlaySettingAdmin(admin.ModelAdmin):
 
 @admin.register(SiteSetting)
 class SiteSettingAdmin(admin.ModelAdmin):
-    list_display = ('site_name', 'updated_at')
+    list_display = (
+        'site_name',
+        'chzzk_channel_id',
+        'auto_detect_live',
+        'manual_live_override',
+        'auto_approve_requests',
+        'updated_at',
+    )

@@ -1,11 +1,13 @@
 import io
 import json
 import tempfile
+import urllib.error
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db.utils import OperationalError
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -14,6 +16,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from playlist.models import MAX_SHEET_FILE_SIZE, OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest, validate_sheet_file
+from playlist.services.chzzk import check_chzzk_live, get_live_state, invalidate_chzzk_cache
 from playlist.services.sheet_scanner import (
     SheetScanError,
     extract_first_sheet_bytes,
@@ -1158,6 +1161,30 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(list_resp.status_code, 200)
         self.assertContains(list_resp, "localStorage.getItem('pb_theme')")
         self.assertContains(list_resp, 'id="theme-toggle-btn"')
+        self.assertNotContains(list_resp, '요루시카')
+        self.assertNotContains(list_resp, '10cm')
+
+        # Verify edge-to-edge tablet Performance Mode markup & fullscreen CSS
+        perf_song = Song.objects.create(number=999, title='태블릿 테스트', artist='연주자')
+        SheetMusic.objects.create(
+            song=perf_song,
+            label='테스트 악보',
+            file=SimpleUploadedFile('tab.pdf', b'%PDF-1.4', content_type='application/pdf'),
+        )
+        self.client.force_login(self.admin_user)
+        detail_resp = self.client.get(reverse('playlist:song_detail', args=[perf_song.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, 'perf-modal')
+        self.assertContains(detail_resp, 'data-perf-fit-mode="fit-page"')
+        self.assertContains(detail_resp, 'data-perf-fit-mode="fit-width"')
+        self.assertContains(detail_resp, 'data-perf-fit-mode="spread"')
+        self.assertContains(detail_resp, 'perf-bottombar')
+
+        with open(settings.BASE_DIR / 'playlist' / 'static' / 'playlist' / 'css' / 'style.css', encoding='utf-8') as f:
+            css_text = f.read()
+        self.assertIn(':fullscreen', css_text)
+        self.assertIn(':-webkit-full-screen', css_text)
+        self.assertIn('100dvh', css_text)
 
         self.client.force_login(self.admin_user)
         manage_resp = self.client.get(reverse('playlist:request_manage'))
@@ -1198,3 +1225,177 @@ class PlaylistAppTests(TestCase):
             resilient_resp = self.client.get(reverse('playlist:request_manage'))
             self.assertEqual(resilient_resp.status_code, 200)
             self.assertContains(resilient_resp, 'OBS 오버레이 커스텀')
+
+    def test_chzzk_live_detection_caching_and_error_safety(self):
+        cache.clear()
+        channel_id = 'chzzk-test-channel-001'
+
+        def _make_mock_resp(payload):
+            mock_resp = MagicMock()
+            mock_resp.read.return_value = json.dumps(payload).encode('utf-8')
+            mock_resp.__enter__.return_value = mock_resp
+            mock_resp.__exit__.return_value = False
+            return mock_resp
+
+        # 1. OPEN -> live=True & cached for 60s
+        with patch(
+            'playlist.services.chzzk.urllib.request.urlopen',
+            return_value=_make_mock_resp({'content': {'status': 'OPEN', 'liveTitle': '피아노 방송 중'}}),
+        ) as mock_open:
+            first = check_chzzk_live(channel_id)
+            second = check_chzzk_live(channel_id)
+            self.assertTrue(first['live'])
+            self.assertEqual(first['status'], 'live')
+            self.assertEqual(first['title'], '피아노 방송 중')
+            self.assertFalse(first['cached'])
+            self.assertTrue(second['live'])
+            self.assertTrue(second['cached'])
+            self.assertEqual(mock_open.call_count, 1)
+
+        # 2. Invalidate + CLOSE -> offline
+        invalidate_chzzk_cache(channel_id)
+        with patch(
+            'playlist.services.chzzk.urllib.request.urlopen',
+            return_value=_make_mock_resp({'content': {'status': 'CLOSE', 'liveTitle': ''}}),
+        ):
+            off = check_chzzk_live(channel_id)
+            self.assertFalse(off['live'])
+            self.assertEqual(off['status'], 'offline')
+
+        # 3. Network error -> status='error', never raises 500
+        invalidate_chzzk_cache(channel_id)
+        with patch(
+            'playlist.services.chzzk.urllib.request.urlopen',
+            side_effect=urllib.error.URLError('blocked'),
+        ):
+            err = check_chzzk_live(channel_id)
+            self.assertFalse(err['live'])
+            self.assertEqual(err['status'], 'error')
+            self.assertIn('blocked', err['error'])
+
+        # 4. manual_live_override overrides API error
+        setting = SiteSetting.get_solo()
+        setting.chzzk_channel_id = channel_id
+        setting.manual_live_override = True
+        setting.save()
+        state = get_live_state()
+        self.assertTrue(state['is_live'])
+        self.assertEqual(state['chzzk_status'], 'error')
+        cache.clear()
+
+    def test_public_song_request_live_approval_modes_and_cooldown(self):
+        cache.clear()
+        song = Song.objects.create(number=1001, title='신청 테스트 곡', artist='아티스트')
+        pub_url = reverse('playlist:api_requests_public_add')
+        queue_url = reverse('playlist:api_requests_queue')
+        stream_url = reverse('playlist:api_stream_settings')
+
+        # Offline: no request button, API returns 403
+        setting = SiteSetting.get_solo()
+        setting.chzzk_channel_id = ''
+        setting.manual_live_override = False
+        setting.auto_approve_requests = True
+        setting.save()
+
+        offline_list = self.client.get(reverse('playlist:song_list'))
+        self.assertEqual(offline_list.status_code, 200)
+        self.assertNotContains(offline_list, 'live-status-banner')
+        self.assertNotContains(offline_list, 'data-open-song-request')
+
+        r_off = self.client.post(
+            pub_url,
+            data=json.dumps({'song_id': song.pk, 'requester': '시청자A'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_off.status_code, 403)
+
+        # /api/stream-settings/ blocked for anonymous
+        self.assertEqual(
+            self.client.post(
+                stream_url,
+                data=json.dumps({'manual_live_override': True}),
+                content_type='application/json',
+            ).status_code,
+            403,
+        )
+
+        # Admin turns manual live ON (auto-approve mode)
+        self.client.force_login(self.admin_user)
+        r_cfg = self.client.post(
+            stream_url,
+            data=json.dumps({'manual_live_override': True, 'auto_approve_requests': True}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_cfg.status_code, 200)
+        self.assertTrue(r_cfg.json()['state']['is_live'])
+        self.client.logout()
+
+        # Live UI visible to anonymous visitor
+        live_list = self.client.get(reverse('playlist:song_list'))
+        self.assertContains(live_list, 'live-status-banner')
+        self.assertContains(live_list, 'data-open-song-request')
+
+        # Auto-approve submission -> WAITING & visible in /api/requests/queue/
+        r_auto = self.client.post(
+            pub_url,
+            data=json.dumps({'song_id': song.pk, 'requester': '시청자A', 'message': '잘 부탁해요'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_auto.status_code, 201)
+        self.assertEqual(r_auto.json()['request']['status'], 'WAITING')
+        self.assertIn('바로 반영', r_auto.json()['message'])
+        self.assertEqual(len(self.client.get(queue_url).json()['waiting']), 1)
+
+        # Immediate second request hits 30s cooldown (429)
+        r_cool = self.client.post(
+            pub_url,
+            data=json.dumps({'song_id': song.pk, 'requester': '시청자A'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_cool.status_code, 429)
+
+        # Clear cooldown, switch to manual approval mode -> PENDING & hidden from queue
+        cache.clear()
+        session = self.client.session
+        session.pop('last_public_request_ts', None)
+        session.save()
+
+        self.client.force_login(self.admin_user)
+        self.client.post(
+            stream_url,
+            data=json.dumps({'auto_approve_requests': False}),
+            content_type='application/json',
+        )
+        self.client.logout()
+
+        r_manual = self.client.post(
+            pub_url,
+            data=json.dumps({'song_id': song.pk, 'requester': '시청자B'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_manual.status_code, 201)
+        manual_req = r_manual.json()['request']
+        self.assertEqual(manual_req['status'], 'PENDING')
+        self.assertIn('승인 후 반영', r_manual.json()['message'])
+
+        # Queue API MUST exclude PENDING requests
+        qdata = self.client.get(queue_url).json()
+        all_ids = [item['id'] for item in qdata['queue']]
+        self.assertNotIn(manual_req['id'], all_ids)
+
+        # Admin sees PENDING request in /requests/manage/ and approves -> appears in queue
+        self.client.force_login(self.admin_user)
+        manage_resp = self.client.get(reverse('playlist:request_manage'))
+        self.assertEqual(manage_resp.status_code, 200)
+        self.assertContains(manage_resp, '승인 대기 중인 신청곡')
+        self.assertContains(manage_resp, '시청자B')
+
+        r_approve = self.client.post(
+            reverse('playlist:api_request_status', args=[manual_req['id']]),
+            data=json.dumps({'status': 'WAITING'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_approve.status_code, 200)
+        qdata_after = self.client.get(queue_url).json()
+        self.assertIn(manual_req['id'], [item['id'] for item in qdata_after['queue']])
+        cache.clear()

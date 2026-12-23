@@ -21,8 +21,10 @@ urlpatterns = [
     path('api/songs/search/', views.api_songs_search, name='api_songs_search'),
     path('api/requests/queue/', views.api_requests_queue, name='api_requests_queue'),
     path('api/requests/add/', views.api_requests_add, name='api_requests_add'),
+    path('api/requests/public-add/', views.api_requests_public_add, name='api_requests_public_add'),
     path('api/requests/<int:req_id>/status/', views.api_request_status, name='api_request_status'),
     path('api/overlay/settings/', views.api_overlay_settings, name='api_overlay_settings'),
+    path('api/stream-settings/', views.api_stream_settings, name='api_stream_settings'),
     path('api/site-settings/', views.api_site_settings, name='api_site_settings'),
 
     # Stream request queue dashboard & OBS transparent overlay

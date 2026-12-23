@@ -14,7 +14,13 @@
     </div>
 </div>
 
-<section class="stats-grid" aria-label="신청곡 요약">
+<section class="stats-grid stats-grid-5" aria-label="신청곡 요약">
+    <div class="stat-card stat-pending" style="cursor: default;">
+        <div>
+            <div class="stat-label">승인대기</div>
+            <div class="stat-value" id="req-count-pending">{{ counts.pending }}</div>
+        </div>
+    </div>
     <div class="stat-card stat-ready" style="cursor: default;">
         <div>
             <div class="stat-label">연주중</div>
@@ -37,6 +43,70 @@
         <div>
             <div class="stat-label">패스</div>
             <div class="stat-value" id="req-count-skipped">{{ counts.skipped }}</div>
+        </div>
+    </div>
+</section>
+
+<!-- CHZZK Live Detection & Approval Mode Control Panel -->
+<section class="glass-card sheet-section" id="stream-control-section">
+    {{ stream_state|json_script:"stream-state-data" }}
+    <div class="overlay-customizer-header" style="margin-bottom: 14px;">
+        <div>
+            <h2 class="section-title" style="margin: 0;">📡 치지직 방송 감지 &amp; 신청곡 승인 제어</h2>
+            <p class="overlay-customizer-sub">방송 중(LIVE)으로 판별될 때만 비로그인 방문자에게 곡 신청 버튼이 노출됩니다. (API 결과 60초 캐싱)</p>
+        </div>
+        <div class="stream-status-wrap">
+            <span id="stream-live-pill" class="stream-status-pill {% if stream_state.is_live %}is-live{% elif stream_state.chzzk_status == 'error' %}is-error{% else %}is-offline{% endif %}">
+                {% if stream_state.is_live %}🔴 방송 중{% elif stream_state.chzzk_status == 'error' %}⚠️ API 연결 불가{% else %}⚫ 오프라인{% endif %}
+            </span>
+            <button type="button" id="stream-refresh-btn" class="btn btn-secondary btn-sm">🔄 감지 새로고침</button>
+        </div>
+    </div>
+    <div id="stream-status-detail" class="stream-status-detail">
+        {% if stream_state.manual_live_override %}수동 방송 강제 ON이 활성화되어 있습니다.{% endif %}
+        {% if stream_state.chzzk_status == 'error' %}치지직 API 연결 실패: {{ stream_state.chzzk_error }}{% elif stream_state.chzzk_live %}치지직 감지: 방송 중{% if stream_state.chzzk_title %} ({{ stream_state.chzzk_title }}){% endif %}{% elif stream_state.chzzk_status == 'offline' %}치지직 감지: 오프라인{% elif stream_state.chzzk_status == 'disabled' %}치지직 자동 감지 꺼짐{% else %}치지직 채널 ID 미설정{% endif %}
+    </div>
+
+    <div class="stream-control-grid">
+        <form id="stream-channel-form" class="stream-channel-form">
+            <label class="overlay-control-label" for="stream-chzzk-id">치지직 채널 ID</label>
+            <div class="stream-channel-row">
+                <input
+                    type="text"
+                    id="stream-chzzk-id"
+                    class="form-input form-input-sm"
+                    maxlength="100"
+                    value="{{ stream_state.chzzk_channel_id }}"
+                    placeholder="예: 32자리 치지직 채널 ID"
+                >
+                <button type="submit" class="btn btn-primary btn-sm">저장</button>
+            </div>
+        </form>
+
+        <div class="stream-toggles">
+            <label class="stream-toggle-row">
+                <span>
+                    <strong>치지직 자동 방송 감지</strong>
+                    <small>60초 주기로 방송 상태를 자동 확인합니다.</small>
+                </span>
+                <input type="checkbox" id="stream-auto-detect" class="stream-switch-input" {% if stream_state.auto_detect_live %}checked{% endif %}>
+            </label>
+            <label class="stream-toggle-row">
+                <span>
+                    <strong>수동 방송 ON (강제 활성화)</strong>
+                    <small>외부 API 차단 환경이나 테스트 시 즉시 신청을 엽니다.</small>
+                </span>
+                <input type="checkbox" id="stream-manual-live" class="stream-switch-input" {% if stream_state.manual_live_override %}checked{% endif %}>
+            </label>
+        </div>
+
+        <div class="stream-approve-wrap">
+            <span class="overlay-control-label">신청곡 승인 모드</span>
+            <div class="stream-approve-group" role="group" aria-label="신청곡 승인 모드 선택">
+                <button type="button" class="pdf-mode-btn {% if stream_state.auto_approve_requests %}active{% endif %}" data-approve-mode="auto">⚡ 자동 승인 모드</button>
+                <button type="button" class="pdf-mode-btn {% if not stream_state.auto_approve_requests %}active{% endif %}" data-approve-mode="manual">🛡️ 수동 승인 모드</button>
+            </div>
+            <small id="stream-control-msg" class="stream-control-msg"></small>
         </div>
     </div>
 </section>
@@ -176,6 +246,35 @@
         <input type="text" id="req-input-message" class="form-input form-input-sm" placeholder="신청 메모 (선택)">
         <button type="submit" class="btn btn-primary btn-sm">+ 신청곡 추가</button>
     </form>
+</section>
+
+<!-- Pending Approval Queue (Manual Approval Mode) -->
+<section class="glass-card sheet-section pending-section" id="pending-requests-section">
+    <h2 class="section-title" style="margin-bottom: 14px;">🛡️ 승인 대기 중인 신청곡 ({{ pending_requests|length }})</h2>
+    <div class="req-list">
+        {% for req in pending_requests %}
+        <article class="req-card req-card-pending" data-req-id="{{ req.pk }}">
+            <div class="req-info">
+                <div class="req-title-row">
+                    <span class="badge badge-status-PENDING">승인대기</span>
+                    {% if req.song %}
+                    <a href="{% url 'playlist:song_detail' req.song.pk %}" class="req-song-link">{{ req.song.title }} — {{ req.song.artist }}</a>
+                    {% else %}
+                    <strong>{{ req.song_title }}</strong>
+                    <span class="badge badge-genre-OTHER">자유 신청</span>
+                    {% endif %}
+                </div>
+                <div class="req-meta">신청자: <strong>{{ req.requester }}</strong>{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.created_at|date:"H:i" }}</div>
+            </div>
+            <div class="req-actions">
+                <button type="button" class="btn btn-emerald btn-sm" data-req-status="WAITING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">✅ 승인</button>
+                <button type="button" class="btn btn-danger btn-sm" data-req-status="SKIPPED" data-req-url="{% url 'playlist:api_request_status' req.pk %}">❌ 거절</button>
+            </div>
+        </article>
+        {% empty %}
+        <p class="memo-empty">승인 대기 중인 신청곡이 없습니다.</p>
+        {% endfor %}
+    </div>
 </section>
 
 <!-- Playing Now -->
@@ -525,6 +624,107 @@
 
         syncControlsFromState();
         renderPreview();
+    }
+
+    // CHZZK Live Detection & Approval Mode Controls
+    const streamSection = document.getElementById('stream-control-section');
+    if (streamSection) {
+        const channelForm = document.getElementById('stream-channel-form');
+        const channelInput = document.getElementById('stream-chzzk-id');
+        const autoDetectCb = document.getElementById('stream-auto-detect');
+        const manualLiveCb = document.getElementById('stream-manual-live');
+        const refreshBtn = document.getElementById('stream-refresh-btn');
+        const approveBtns = Array.from(document.querySelectorAll('[data-approve-mode]'));
+        const statusPill = document.getElementById('stream-live-pill');
+        const statusDetail = document.getElementById('stream-status-detail');
+        const controlMsg = document.getElementById('stream-control-msg');
+        const STREAM_URL = '{% url "playlist:api_stream_settings" %}';
+
+        function applyStreamState(state) {
+            if (!state) return;
+            channelInput.value = state.chzzk_channel_id || '';
+            autoDetectCb.checked = Boolean(state.auto_detect_live);
+            manualLiveCb.checked = Boolean(state.manual_live_override);
+            approveBtns.forEach((btn) => {
+                const isAuto = btn.dataset.approveMode === 'auto';
+                btn.classList.toggle('active', isAuto === Boolean(state.auto_approve_requests));
+            });
+
+            statusPill.classList.remove('is-live', 'is-error', 'is-offline');
+            if (state.is_live) {
+                statusPill.classList.add('is-live');
+                statusPill.textContent = '🔴 방송 중';
+            } else if (state.chzzk_status === 'error') {
+                statusPill.classList.add('is-error');
+                statusPill.textContent = '⚠️ API 연결 불가';
+            } else {
+                statusPill.classList.add('is-offline');
+                statusPill.textContent = '⚫ 오프라인';
+            }
+
+            const parts = [];
+            if (state.manual_live_override) parts.push('수동 방송 강제 ON이 활성화되어 있습니다.');
+            if (state.chzzk_status === 'error') parts.push(`치지직 API 연결 실패: ${state.chzzk_error || '네트워크 오류'}`);
+            else if (state.chzzk_live) parts.push(`치지직 감지: 방송 중${state.chzzk_title ? ' (' + state.chzzk_title + ')' : ''}`);
+            else if (state.chzzk_status === 'offline') parts.push('치지직 감지: 오프라인');
+            else if (state.chzzk_status === 'disabled') parts.push('치지직 자동 감지 꺼짐');
+            else parts.push('치지직 채널 ID 미설정');
+            statusDetail.textContent = parts.join(' · ');
+        }
+
+        async function saveStreamPatch(patch, label) {
+            if (controlMsg) {
+                controlMsg.textContent = label || '적용 중...';
+                controlMsg.classList.remove('is-error');
+            }
+            try {
+                const resp = await fetch(STREAM_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrf,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify(patch),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    if (controlMsg) {
+                        controlMsg.textContent = data.error || '설정 저장에 실패했습니다.';
+                        controlMsg.classList.add('is-error');
+                    }
+                    return;
+                }
+                applyStreamState(data.state);
+                if (controlMsg) controlMsg.textContent = data.message || '반영되었습니다.';
+            } catch (err) {
+                if (controlMsg) {
+                    controlMsg.textContent = '네트워크 오류가 발생했습니다.';
+                    controlMsg.classList.add('is-error');
+                }
+            }
+        }
+
+        if (channelForm) {
+            channelForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                saveStreamPatch({ chzzk_channel_id: channelInput.value.trim(), refresh_chzzk: true }, '채널 ID 저장 및 확인 중...');
+            });
+        }
+        autoDetectCb.addEventListener('change', () => {
+            saveStreamPatch({ auto_detect_live: autoDetectCb.checked, refresh_chzzk: autoDetectCb.checked }, '자동 감지 설정 변경 중...');
+        });
+        manualLiveCb.addEventListener('change', () => {
+            saveStreamPatch({ manual_live_override: manualLiveCb.checked }, '수동 방송 모드 변경 중...');
+        });
+        refreshBtn.addEventListener('click', () => {
+            saveStreamPatch({ refresh_chzzk: true }, '치지직 상태 새로고침 중...');
+        });
+        approveBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                saveStreamPatch({ auto_approve_requests: btn.dataset.approveMode === 'auto' }, '승인 모드 변경 중...');
+            });
+        });
     }
 })();
 </script>

@@ -161,6 +161,45 @@
     </div>
     {% endif %}
 
+    {% if is_live %}
+    <div id="public-request-modal" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="public-request-title">
+        <div class="glass-card confirm-dialog">
+            <h3 id="public-request-title">🎵 곡 신청하기</h3>
+            <p style="margin-bottom: 12px;">
+                선택곡: <strong id="pub-req-song-label" style="color: var(--text-primary);"></strong>
+            </p>
+            <form id="public-request-form" data-request-url="{% url 'playlist:api_requests_public_add' %}">
+                <input type="hidden" id="pub-req-song-id" value="">
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label class="form-label" for="pub-req-requester">시청자 닉네임 *</label>
+                    <input
+                        type="text"
+                        id="pub-req-requester"
+                        class="form-input"
+                        maxlength="100"
+                        placeholder="닉네임을 입력하세요"
+                        required
+                    >
+                </div>
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label" for="pub-req-message">짧은 메모 (선택)</label>
+                    <input
+                        type="text"
+                        id="pub-req-message"
+                        class="form-input"
+                        maxlength="200"
+                        placeholder="예: 완곡 부탁드려요! (선택 사항)"
+                    >
+                </div>
+                <div class="confirm-actions">
+                    <button type="button" id="cancel-public-request" class="btn btn-secondary">취소</button>
+                    <button type="submit" id="submit-public-request" class="btn btn-live-request">신청 제출</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <script src="{% static 'playlist/js/app.js' %}"></script>
