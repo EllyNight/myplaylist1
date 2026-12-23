@@ -1,4 +1,4 @@
-# My Playlist (Piano/Band Playlist)
+# My Playlist (Playlist Book + OBS Overlay)
 
 **My Playlist**는 연주곡 아카이브와 악보(PDF/이미지)를 한곳에서 관리하고, 태블릿·모니터에서 바로 보며 연주할 수 있도록 만든 **Django 5.2 기반 풀스택 웹 애플리케이션**입니다. (Git 저장소에는 개인 DB·악보 파일·개인 곡 목록이 포함되지 않으며, 클론 후 빈 플레이리스트로 시작하거나 `seed_songs`로 샘플 2곡을 적재할 수 있습니다.)
 
