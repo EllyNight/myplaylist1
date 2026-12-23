@@ -3,8 +3,11 @@
 **My Playlist**는 연주곡 아카이브와 악보(PDF/이미지)를 한곳에서 관리하고, 태블릿·모니터에서 바로 보며 연주할 수 있도록 만든 **오픈소스(Open Source) Django 5.2 기반 풀스택 웹 애플리케이션**입니다. (Git 저장소에는 개인 DB·악보 파일·개인 곡 목록이 포함되지 않으며, 클론 후 빈 플레이리스트로 시작하거나 `seed_songs`로 샘플 2곡을 적재할 수 있습니다.)
 
 - **공개 열람(Read-Only):** 누구나 플레이리스트 검색·필터·정렬, 곡 메타데이터(키·BPM·장르·참고 링크) 및 연주 메모 열람, 방송용 신청곡 조회·OBS 오버레이, 다크/라이트 테마 전환을 사용할 수 있습니다.
-- **승인제 악보 열람(Stealth Protection):** 슈퍼유저·스태프 또는 `UserProfile.is_sheet_approved=True`로 승인된 계정(`can_view_sheets(user)`)만 인라인 PDF.js·이미지 악보 뷰어, 확대 라이트박스, 연주 모드 및 보호 파일 스트리밍(`/sheets/<id>/file/`)에 접근할 수 있습니다. 비로그인·미승인 방문자에게는 UI·HTML 소스에서 악보 흔적을 완전히 제거하고, 파일 URL 직접 접근 시 `404`로 은닉합니다.
-- **관리자 전용 편집:** 회원가입 없이 관리자(`is_staff` / `is_superuser`) 로그인 후에만 곡 CRUD, 다중 선택 일괄 편집/전체 선택, AI 악보 스캔, 악보 다중 업로드/라벨·순서 수정/일괄 삭제, 셋리스트 즐겨찾기 토글, 방송 신청곡 큐 관리(`/requests/manage/`)가 활성화됩니다. 사이트 이름 변경(`POST /api/site-settings/`)은 **최상위 관리자(`is_superuser`) 전용**입니다.
+- **4단계 권한 체계 & 승인제 악보 은닉(Stealth Protection):**
+  - **최고 관리자(`is_superuser=True`):** 모든 기능 + 신청곡 관리(`/requests/manage/`), 치지직 방송 감지/수동 ON·OFF, OBS 오버레이 설정, 사이트 이름 변경(`POST /api/site-settings/`), Django Admin 사용자/설정 관리
+  - **하위 관리자(`is_staff=True`, `is_superuser=False`):** 곡 추가/수정/삭제, 일괄 편집, 악보 업로드/수정/삭제, AI 악보 스캔, 악보 열람 (신청곡 관리 및 사이트/오버레이 설정 불가)
+  - **악보 열람 일반 사용자(`UserProfile.is_sheet_approved=True`):** 인라인 PDF.js·이미지 악보 뷰어, 확대 라이트박스, 연주 모드 및 보호 파일 스트리밍(`/sheets/<id>/file/`) 열람만 가능 (곡/악보 편집 불가)
+  - **미승인 사용자 / 비로그인 방문자:** UI·HTML 소스에서 악보 흔적을 완전히 제거하고, 파일 URL 직접 접근 시 `404`로 은닉합니다. (공개 열람·검색·필터·방송 중 신청·OBS 오버레이·테마 전환은 모두 가능)
 - **배포 호환:** PythonAnywhere 무료 호스팅(`<your-username>.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
 - **오픈소스 프로젝트:** 누구나 자유롭게 포크(Fork)·클론·커스터마이징·자체 호스팅 및 기여(Issue/PR)할 수 있는 오픈소스 소프트웨어입니다 ([11. 오픈소스 및 라이선스](#11-오픈소스-및-라이선스-open-source) 참고).
 
@@ -31,7 +34,8 @@
 flowchart TD
     Visitor["방문자 (비로그인·미승인)"] --> Router["django_project/urls.py"]
     Approved["승인 사용자 (is_sheet_approved)"] --> Router
-    Admin["관리자 (is_staff/is_superuser)"] --> Router
+    Staff["하위 관리자 (is_staff)"] --> Router
+    Superuser["최고 관리자 (is_superuser)"] --> Router
 
     Router -->|"/"| PlaylistUrls["playlist/urls.py"]
     Router -->|"/{DJANGO_ADMIN_URL}"| DjangoAdmin["Django Admin (Song, SheetMusicInline, UserProfileInline, SongRequest / 기본 /admin/ 비활성화)"]
@@ -40,14 +44,17 @@ flowchart TD
     PlaylistUrls --> AuthViews["인증 뷰: LoginView(/login/), LogoutView(/logout/ POST)"]
     PlaylistUrls -->|"/sheets/<id>/file/ (can_view_sheets / 404)"| SheetStream["sheet_file FileResponse"]
     SheetStream --> MediaFiles["media/sheets/YYYY/MM/ (직접 /media/ 노출 차단)"]
-    PlaylistUrls --> Guard["권한 계층: @admin_login_required / @ajax_or_login_required / @api_login_required / X-API-Key"]
+    PlaylistUrls --> EditGuard["편집 권한: @admin_login_required / @ajax_or_login_required / @api_login_required (can_edit_playlist)"]
+    PlaylistUrls --> StreamGuard["최고 관리자 권한: @stream_manager_required / @stream_api_login_required / X-API-Key (can_manage_stream)"]
 
-    Guard --> AdminViews["편집·일괄·악보·AI 스캔·신청곡 관리 뷰 (playlist/views.py)"]
-    PublicViews --> ORM["Django ORM (Song, SheetMusic, UserProfile, SongRequest, OverlaySetting)"]
-    AdminViews --> ORM
+    EditGuard --> EditViews["곡·악보 CRUD·일괄·AI 스캔 뷰 (playlist/views.py)"]
+    StreamGuard --> StreamViews["신청곡 관리·방송 감지·오버레이·사이트 설정 뷰 (playlist/views.py)"]
+    PublicViews --> ORM["Django ORM (Song, SheetMusic, UserProfile, SongRequest, OverlaySetting, SiteSetting)"]
+    EditViews --> ORM
+    StreamViews --> ORM
     SheetStream --> ORM
     ORM --> DB[("SQLite (db.sqlite3)")]
-    AdminViews --> MediaFiles
+    EditViews --> MediaFiles
 
     PublicViews --> Templates["Templates (base, song_list, song_detail, request_overlay, ...)"]
     AdminViews --> Templates
@@ -84,12 +91,12 @@ flowchart TD
     ├── apps.py                       # PlaylistConfig ('Piano/Band Playlist')
     ├── models.py                     # Song, SheetMusic, UserProfile, SongRequest, OverlaySetting, SiteSetting 모델, validate_sheet_file(확장자+15MB), is_pdf()/is_image()
     ├── forms.py                      # SongForm, SheetMusicUpdateForm, validate_uploaded_sheet 헬퍼
-    ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, CustomUserAdmin(UserProfileInline), UserProfileAdmin, SongRequestAdmin, OverlaySettingAdmin, SiteSettingAdmin
+    ├── admin.py                      # SongAdmin(SheetMusicInline), SheetMusicAdmin, SuperuserOnlyAdminMixin 기반 CustomUserAdmin(사용자 추가 시 인라인 숨김·일괄 승인 액션)/UserProfileAdmin/SongRequestAdmin/OverlaySettingAdmin/SiteSettingAdmin
     ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
-    ├── views.py                      # 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
-    ├── utils.py                      # can_view_sheets(user) 악보 열람 권한 통합 헬퍼
-    ├── context_processors.py         # 전 템플릿 can_view_sheets, site_name, is_live, auto_approve_requests 컨텍스트 프로세서
-    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지 테스트 (25개)
+    ├── views.py                      # 4단계 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
+    ├── utils.py                      # can_manage_stream / can_edit_playlist / can_view_sheets 4단계 권한 통합 헬퍼
+    ├── context_processors.py         # 전 템플릿 can_manage_stream, can_edit_playlist, can_view_sheets, site_name, is_live, auto_approve_requests 컨텍스트 프로세서
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스 테스트 (27개)
     ├── services/
     │   ├── __init__.py
     │   ├── chzzk.py                  # 치지직(CHZZK) live-status 감지 서비스 (urllib.request + 60초 캐싱)
@@ -193,7 +200,11 @@ erDiagram
   - `is_image()`: `.png`, `.jpg`, `.jpeg`, `.webp` 여부 반환 → 승인 사용자/관리자에게 고해상도 미리보기 및 라이트박스 렌더링.
   - 업로드 시 커스텀 Validator `validate_sheet_file`(`playlist/models.py`)과 `validate_uploaded_sheet()` 헬퍼(`playlist/forms.py`)로 **확장자(대소문자 무관 `pdf`, `png`, `jpg`, `jpeg`, `webp`)** 및 **최대 파일 용량(`15MB` 이하)**을 백엔드에서 강제 검증하며, 위반 시 한국어 에러 메시지를 반환합니다.
   - 악보 파일은 `/media/` 공개 URL로 노출하지 않고 `/sheets/<sheet_id>/file/` 전용 보호 엔드포인트를 통해서만 `FileResponse`로 스트리밍합니다(미승인·비로그인 접근 시 `Http404`).
-- **Admin 연동 (`playlist/admin.py`):** `SongAdmin`에 `SheetMusicInline(TabularInline)`이 포함되어 있어 곡과 악보를 한 화면에서 관리할 수 있으며, `CustomUserAdmin(UserProfileInline)`·`UserProfileAdmin`으로 사용자별 악보 열람 승인(`is_sheet_approved`)을 토글하고 `SongRequestAdmin`으로 방송 신청곡을 관리할 수 있습니다.
+- **Admin 연동 (`playlist/admin.py`):**
+  - `SongAdmin`에 `SheetMusicInline(TabularInline)`이 포함되어 있어 곡과 악보를 한 화면에서 관리할 수 있습니다.
+  - `CustomUserAdmin`은 사용자 생성(Add) 화면에서 `UserProfileInline`을 숨겨(`get_inline_instances`) `post_save` 시그널(`ensure_user_profile`)과의 `UNIQUE constraint` 500 충돌을 방지하며, `save_formset`에서도 `update_or_create`로 안전하게 저장합니다.
+  - 사용자 목록에서 `is_superuser`, `is_staff`(인라인 편집), `is_sheet_approved_display`(필터·정렬·일괄 승인/해제 액션)를 한눈에 관리할 수 있습니다.
+  - `SuperuserOnlyAdminMixin`이 `User`, `UserProfile`, `SongRequest`, `OverlaySetting`, `SiteSetting` Admin에 적용되어 `is_staff` 비-슈퍼유저의 접근을 차단합니다.
 
 ---
 
@@ -205,30 +216,30 @@ erDiagram
 | `/logout/` | POST | `LogoutView` (`playlist:logout`) | 공개 | Django 5.x 호환 POST 로그아웃 (`/` 이동) |
 | `/` | GET | `song_list` (`playlist:song_list`) | 공개 | 전체 곡 목록, 통계 요약 바, 필터/정렬, (관리자) 일괄 편집 UI (악보 관련 UI·필터는 승인 사용자/관리자 한정) |
 | `/song/<pk>/` | GET | `song_detail` (`playlist:song_detail`) | 공개 | 곡 메타데이터, 연주 메모(자동 하이퍼링크), (승인 사용자/관리자 한정) 인라인 악보 뷰어·라이트박스·연주 모드 — 미승인 시 악보 완전 은닉 |
-| `/song/new/` | GET/POST | `song_create` (`playlist:song_create`) | 관리자 | 새 곡 등록 + 초기 악보 다중 업로드 |
-| `/song/<pk>/edit/` | GET/POST | `song_edit` (`playlist:song_edit`) | 관리자 | 곡 정보 수정 + 추가 업로드 + 등록 악보 인라인/일괄 관리 |
-| `/song/<pk>/delete/` | GET/POST | `song_delete` (`playlist:song_delete`) | 관리자 | 곡 및 연결된 모든 악보 파일/레코드 영구 삭제 |
+| `/song/new/` | GET/POST | `song_create` (`playlist:song_create`) | 하위 관리자 이상 (`can_edit_playlist`) | 새 곡 등록 + 초기 악보 다중 업로드 |
+| `/song/<pk>/edit/` | GET/POST | `song_edit` (`playlist:song_edit`) | 하위 관리자 이상 (`can_edit_playlist`) | 곡 정보 수정 + 추가 업로드 + 등록 악보 인라인/일괄 관리 |
+| `/song/<pk>/delete/` | GET/POST | `song_delete` (`playlist:song_delete`) | 하위 관리자 이상 (`can_edit_playlist`) | 곡 및 연결된 모든 악보 파일/레코드 영구 삭제 |
 | `/sheets/<sheet_id>/file/` | GET | `sheet_file` (`playlist:sheet_file`) | 승인/스태프 (`404` 은닉) | 보호된 악보 파일 스트리밍 (`FileResponse`, `?download=1` 첨부 다운로드, 미승인 시 `Http404`) |
 | `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (상위 10곡, 악보 정보 미포함 JSON) |
 | `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING` 신청곡 큐 + `settings`(OBS 오버레이 설정) JSON |
-| `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 관리자 | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
+| `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 최고 관리자 (`is_superuser`) | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
 | `/api/requests/public-add/` | POST | `api_requests_public_add` (`playlist:api_requests_public_add`) | 공개 (방송 중 한정) | 비로그인 방문자 곡 신청 (30초 쿨타임, 자동=`WAITING`/수동=`PENDING` 분기) |
-| `/api/stream-settings/` | POST | `api_stream_settings` (`playlist:api_stream_settings`) | 관리자(항상 403) | 치지직 채널 ID·자동 감지·수동 강제 ON·자동/수동 승인 모드 저장 |
-| `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 관리자 | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING`) |
-| `/api/overlay/settings/` | POST | `api_overlay_settings` (`playlist:api_overlay_settings`) | 관리자(항상 403) | OBS 오버레이 위치·여백·색상·투명도·글자 크기·표시 곡 수 검증/저장 |
-| `/api/site-settings/` | POST | `api_site_settings` (`playlist:api_site_settings`) | **최상위 관리자(`is_superuser`)** | 동적 `site_name` 검증/저장 (`is_staff`만 있는 계정·비로그인 `403`) |
-| `/requests/manage/` | GET | `request_manage` (`playlist:request_manage`) | 관리자 | 방송용 신청곡 큐 관리 대시보드 + OBS 오버레이 커스텀·실시간 미리보기 |
+| `/api/stream-settings/` | POST | `api_stream_settings` (`playlist:api_stream_settings`) | **최고 관리자 (`is_superuser`, 항상 403)** | 치지직 채널 ID·자동 감지·수동 강제 ON·자동/수동 승인 모드 저장 |
+| `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 최고 관리자 (`is_superuser`) | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING`) |
+| `/api/overlay/settings/` | POST | `api_overlay_settings` (`playlist:api_overlay_settings`) | **최고 관리자 (`is_superuser`, 항상 403)** | OBS 오버레이 위치·여백·색상·투명도·글자 크기·표시 곡 수 검증/저장 |
+| `/api/site-settings/` | POST | `api_site_settings` (`playlist:api_site_settings`) | **최고 관리자 (`is_superuser`, 항상 403)** | 동적 `site_name` 검증/저장 (`is_staff`만 있는 계정·비로그인 `403`) |
+| `/requests/manage/` | GET | `request_manage` (`playlist:request_manage`) | **최고 관리자 (`is_superuser`)** | 방송용 신청곡 큐 관리 대시보드 + OBS 오버레이 커스텀·실시간 미리보기 |
 | `/overlay/requests/` | GET | `request_overlay` (`playlist:request_overlay`) | 공개 | OBS 브라우저 소스용 투명 오버레이 (5초 폴링으로 대기열·스타일 동적 갱신) |
-| `/songs/bulk-update/` | POST | `bulk_update_songs` (`playlist:bulk_update_songs`) | 관리자(AJAX 403) | 선택 곡의 `status`/`category`/`genre`/`is_setlist`를 ORM `.update()`로 일괄 갱신 + 최신 `stats` JSON 반환 |
-| `/song/<pk>/toggle-setlist/` | POST | `toggle_setlist` (`playlist:toggle_setlist`) | 관리자(항상 403) | 셋리스트 별표 토글 후 `is_setlist`, `setlist_count` JSON 반환 |
-| `/song/<pk>/quick-status/` | POST | `quick_status` (`playlist:quick_status`) | 관리자(항상 403) | 곡 상세에서 연습 상태 즉시 변경 JSON 반환 |
-| `/song/<pk>/scan-sheet/` | POST | `scan_song_sheet_view` (`playlist:scan_song_sheet`) | 관리자(항상 403) | 대표 악보 1페이지 Gemini AI 스캔(BPM·키 추출, 곡당 1회 제한) |
-| `/songs/bulk-scan/` | POST | `bulk_scan_songs` (`playlist:bulk_scan_songs`) | 관리자(항상 403) | 선택 곡 중 미스캔 악보 일괄 AI 스캔 (비어 있는 BPM·키만 채움) |
-| `/song/<pk>/sheets/upload/` | POST | `sheet_upload` (`playlist:sheet_upload`) | 관리자(AJAX 403) | 다중 악보 파일 업로드 (`_save_uploaded_sheets` 헬퍼 사용) |
-| `/song/<pk>/sheets/bulk-delete/` | POST | `sheet_bulk_delete` (`playlist:sheet_bulk_delete`) | 관리자(AJAX 403) | 선택한 여러 악보의 실제 파일과 DB 레코드 일괄 삭제 |
-| `/sheet/<sheet_id>/update/` | POST | `sheet_update` (`playlist:sheet_update`) | 관리자(AJAX 403) | 개별 악보 라벨·표시 순서 수정 |
-| `/sheet/<sheet_id>/delete/` | POST | `sheet_delete` (`playlist:sheet_delete`) | 관리자(AJAX 403) | 개별 악보 파일 및 DB 레코드 삭제 |
-| `/{ADMIN_URL}` | GET/POST | `admin.site.urls` | 관리자 | 숨겨진 Django 관리자 페이지 (기본 `'studio-manage-admin/'`, 기존 `/admin/`은 `404` 차단) |
+| `/songs/bulk-update/` | POST | `bulk_update_songs` (`playlist:bulk_update_songs`) | 하위 관리자 이상 (AJAX 403) | 선택 곡의 `status`/`category`/`genre`/`is_setlist`를 ORM `.update()`로 일괄 갱신 + 최신 `stats` JSON 반환 |
+| `/song/<pk>/toggle-setlist/` | POST | `toggle_setlist` (`playlist:toggle_setlist`) | 하위 관리자 이상 (항상 403) | 셋리스트 별표 토글 후 `is_setlist`, `setlist_count` JSON 반환 |
+| `/song/<pk>/quick-status/` | POST | `quick_status` (`playlist:quick_status`) | 하위 관리자 이상 (항상 403) | 곡 상세에서 연습 상태 즉시 변경 JSON 반환 |
+| `/song/<pk>/scan-sheet/` | POST | `scan_song_sheet_view` (`playlist:scan_song_sheet`) | 하위 관리자 이상 (항상 403) | 대표 악보 1페이지 Gemini AI 스캔(BPM·키 추출, 곡당 1회 제한) |
+| `/songs/bulk-scan/` | POST | `bulk_scan_songs` (`playlist:bulk_scan_songs`) | 하위 관리자 이상 (항상 403) | 선택 곡 중 미스캔 악보 일괄 AI 스캔 (비어 있는 BPM·키만 채움) |
+| `/song/<pk>/sheets/upload/` | POST | `sheet_upload` (`playlist:sheet_upload`) | 하위 관리자 이상 (AJAX 403) | 다중 악보 파일 업로드 (`_save_uploaded_sheets` 헬퍼 사용) |
+| `/song/<pk>/sheets/bulk-delete/` | POST | `sheet_bulk_delete` (`playlist:sheet_bulk_delete`) | 하위 관리자 이상 (AJAX 403) | 선택한 여러 악보의 실제 파일과 DB 레코드 일괄 삭제 |
+| `/sheet/<sheet_id>/update/` | POST | `sheet_update` (`playlist:sheet_update`) | 하위 관리자 이상 (AJAX 403) | 개별 악보 라벨·표시 순서 수정 |
+| `/sheet/<sheet_id>/delete/` | POST | `sheet_delete` (`playlist:sheet_delete`) | 하위 관리자 이상 (AJAX 403) | 개별 악보 파일 및 DB 레코드 삭제 |
+| `/{ADMIN_URL}` | GET/POST | `admin.site.urls` | **최고 관리자** (사용자/설정/신청곡 제한) | 숨겨진 Django 관리자 페이지 (기본 `'studio-manage-admin/'`, 기존 `/admin/`은 `404` 차단) |
 
 > 악보 업로드·수정·삭제나 곡 일괄 변경이 발생하면 `Song.updated_at`을 갱신하여 메인 페이지의 **최근 수정순** 정렬에 즉시 반영됩니다.
 
@@ -238,25 +249,31 @@ erDiagram
 
 ### 백엔드 권한 헬퍼 & 보호 데코레이터 (`playlist/utils.py`, `playlist/views.py`)
 
-1. **`can_view_sheets(user)`** (`playlist/utils.py` + `playlist/context_processors.py`)
-   - 로그인 상태이면서 `is_superuser`, `is_staff`, 또는 `UserProfile.is_sheet_approved == True`일 때만 `True`를 반환합니다.
-   - 컨텍스트 프로세서가 모든 템플릿에 `can_view_sheets`를 주입하며, `/sheets/<sheet_id>/file/`은 미승인·비로그인 접근 시 `403`이나 로그인 리다이렉트 대신 **`Http404`**로 존재 자체를 은닉하고 승인된 요청에만 `Cache-Control: private, no-store` 헤더로 파일을 스트리밍합니다.
-2. **`@admin_login_required`** (`song_create`, `song_edit`, `song_delete`, `request_manage`)
-   - 비로그인 상태에서 직접 접속하면 `LOGIN_URL = '/login/'` 설정에 따라 `/login/?next=<요청경로>`로 리다이렉트합니다.
-   - 로그인했지만 관리자(`is_staff` / `is_superuser`)가 아닌 일반(승인) 계정이면 `403`으로 차단합니다.
-3. **`@ajax_or_login_required`** (`bulk_update_songs`, `sheet_upload`, `sheet_update`, `sheet_delete`, `sheet_bulk_delete`)
-   - 비로그인 AJAX 요청 또는 비관리자 계정의 요청이면 HTML 리다이렉트 대신 **`403 JsonResponse`**를 반환합니다.
+1. **`can_manage_stream(user)` / `can_edit_playlist(user)` / `can_view_sheets(user)`** (`playlist/utils.py` + `playlist/context_processors.py`)
+   - `can_manage_stream`: 로그인 상태의 `is_superuser`일 때만 `True`.
+   - `can_edit_playlist`: 로그인 상태의 `is_superuser` 또는 `is_staff`일 때 `True`.
+   - `can_view_sheets`: 로그인 상태이면서 `is_superuser`, `is_staff`, 또는 `UserProfile.is_sheet_approved == True`일 때만 `True` (`profile`/`userprofile` 조회 시 `ObjectDoesNotExist` 방어).
+   - 컨텍스트 프로세서가 모든 템플릿에 위 3개 플래그를 주입하며, `/sheets/<sheet_id>/file/`은 미승인·비로그인 접근 시 **`Http404`**로 존재 자체를 은닉하고 승인된 요청에만 `Cache-Control: private, no-store` 헤더로 파일을 스트리밍합니다.
+2. **`@stream_manager_required`** (`request_manage`)
+   - 비로그인 일반 요청은 `/login/?next=<요청경로>`로 리다이렉트(AJAX는 `403 JSON`), 로그인했으나 `is_superuser`가 아닌 경우(`is_staff` 포함) `403`으로 차단하며 로그인 템플릿에 `permission_error`를 안내합니다.
+3. **`@stream_api_login_required`** (`api_overlay_settings`, `api_stream_settings`, `api_site_settings`)
+   - 미인증 또는 `is_superuser`가 아닌 모든 요청에 항상 **`403 JSON`**을 반환합니다.
+4. **`@admin_login_required`** (`song_create`, `song_edit`, `song_delete`)
+   - 비로그인 직접 접속 시 `/login/?next=<요청경로>`로 리다이렉트하고, `can_edit_playlist`가 없는 일반(승인) 계정이면 `403`으로 차단합니다.
+5. **`@ajax_or_login_required`** (`bulk_update_songs`, `sheet_upload`, `sheet_update`, `sheet_delete`, `sheet_bulk_delete`)
+   - 비로그인 AJAX 요청 또는 편집 권한(`can_edit_playlist`)이 없는 계정의 요청이면 HTML 리다이렉트 대신 **`403 JsonResponse`**를 반환합니다.
    - 비로그인 일반 브라우저 POST 요청은 `/login/`으로 리다이렉트합니다.
-4. **`@api_login_required`** (`toggle_setlist`, `quick_status`, `scan_song_sheet_view`, `bulk_scan_songs`, `api_overlay_settings`)
-   - 순수 Fetch/AJAX 전용 엔드포인트로, 헤더 유무와 관계없이 비로그인·비관리자 요청에 항상 **`403 JSON`**을 반환합니다.
-5. **`_is_stream_api_authorized`** (`api_requests_add`, `api_request_status`)
-   - 방송 신청곡 쓰기·상태 변경 API는 요청 헤더 `X-API-Key`가 `STREAM_API_KEY`와 일치하거나 관리자 세션 로그인 상태일 때만 허용합니다.
+6. **`@api_login_required`** (`toggle_setlist`, `quick_status`, `scan_song_sheet_view`, `bulk_scan_songs`)
+   - 순수 Fetch/AJAX 전용 엔드포인트로, 헤더 유무와 관계없이 비로그인·권한 부족 요청에 항상 **`403 JSON`**을 반환합니다.
+7. **`_is_stream_api_authorized`** (`api_requests_add`, `api_request_status`)
+   - 방송 신청곡 쓰기·상태 변경 API는 요청 헤더 `X-API-Key`가 `STREAM_API_KEY`와 일치하거나 **최고 관리자(`is_superuser`)** 세션 로그인 상태일 때만 허용합니다.
 
-### 템플릿 조건부 UI (`can_view_sheets` & `user.is_staff / user.is_superuser`)
+### 템플릿 조건부 UI (`can_manage_stream`, `can_edit_playlist`, `can_view_sheets`)
 
-- **비로그인 / 미승인 사용자 (`can_view_sheets=False`):** 악보 섹션, 인라인 뷰어, 다운로드 버튼, 연주 모드 버튼, AI 악보 스캔 버튼, 메인 목록의 악보 배지·개수·`악보 있음` 필터·통계 카드가 DOM과 HTML 소스에서 **완전히 제거**됩니다(상단 네비게이션은 비로그인 시 `로그인`, 미승인 로그인 시 `로그아웃`만 노출).
-- **악보 승인 일반 사용자 (`can_view_sheets=True`, `is_staff=False`):** 악보 인라인 뷰어, 다운로드, 확대 라이트박스, 연주 모드, `악보 있음` 필터·통계를 열람할 수 있습니다. 곡·악보 편집, 업로드, 삭제, 일괄 편집, AI 스캔, 신청곡 관리 UI는 숨겨지며 백엔드에서도 `403`으로 차단됩니다.
-- **관리자 (`is_staff` / `is_superuser`):** 악보 열람 권한과 함께 `새 곡 추가`, `신청곡 관리`, `로그아웃`(`POST` 폼 + CSRF), 셋리스트 토글, 곡/악보 편집·업로드·AI 스캔·삭제 및 전체 선택/일괄 편집 UI가 모두 활성화됩니다.
+- **비로그인 / 미승인 사용자 (`can_view_sheets=False`):** 악보 섹션, 인라인 뷰어, 다운로드 버튼, 연주 모드 버튼, AI 악보 스캔 버튼, 메인 목록의 악보 배지·개수·`악보 있음` 필터·통계 카드가 DOM과 HTML 소스에서 **완전히 제거**됩니다.
+- **악보 승인 일반 사용자 (`can_view_sheets=True`, `can_edit_playlist=False`):** 악보 인라인 뷰어, 다운로드, 확대 라이트박스, 연주 모드, `악보 있음` 필터·통계를 열람할 수 있습니다. 곡·악보 편집·업로드·삭제·일괄 편집·AI 스캔·신청곡 관리 UI는 숨겨지며 백엔드에서도 `403`으로 차단됩니다.
+- **하위 관리자 (`can_edit_playlist=True`, `can_manage_stream=False`):** `새 곡 추가`, 곡/악보 편집·업로드·AI 스캔·삭제, 셋리스트 토글, 전체 선택/일괄 편집 UI가 활성화됩니다. `신청곡 관리` 링크와 사이트 이름 편집 버튼·모달은 숨겨지며 해당 엔드포인트는 `403`으로 차단됩니다.
+- **최고 관리자 (`can_manage_stream=True`):** 위 모든 기능과 함께 `신청곡 관리`, 방송 감지/수동 ON·OFF, OBS 오버레이 설정, 사이트 이름 편집 버튼·모달이 모두 활성화됩니다.
 
 ---
 
@@ -350,7 +367,7 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
-[tests.py](playlist/tests.py)는 다음 25개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 27개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -376,6 +393,8 @@ python manage.py test playlist -v 2
 23. 신청곡 관리 페이지(`/requests/manage/`) 연결/자유 신청곡 렌더링 및 DB 미마이그레이션 방어 검증
 24. 치지직(`CHZZK`) 방송 감지(`OPEN`/`CLOSE`/`URLError` 방어) 및 60초 캐싱 검증
 25. 비로그인 곡 신청(오프라인 `403`, 자동 승인 `WAITING` / 수동 승인 `PENDING`, 30초 쿨타임 `429`, 승인 대기열 및 `/api/requests/queue/` 제외) 검증
+26. Django Admin 사용자 추가(`302`, `UNIQUE constraint` 500 방지 및 `UserProfile` 자동 생성), 수정 화면 인라인 표시, 프로필 누락 기존 계정 방어, 일괄 악보 승인 액션 및 `is_staff` 비-슈퍼유저의 Admin 접근 차단(`403`) 검증
+27. 4단계 권한 매트릭스(최고 관리자/하위 관리자/승인 일반 사용자/미승인·비로그인) 뷰·API·UI 노출 통합 검증
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.
