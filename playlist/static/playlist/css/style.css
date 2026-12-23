@@ -3171,8 +3171,14 @@ button, input, select, textarea {
 [data-theme="light"] .stat-ready .stat-value { color: #0284C7; }
 [data-theme="light"] .stat-setlist .stat-value { color: #D97706; }
 
-[data-theme="light"] .search-clear-btn:hover {
-    background: rgba(15, 23, 42, 0.08);
+[data-theme="light"] .search-clear {
+    background: rgba(15, 23, 42, 0.06);
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] .search-clear:hover {
+    background: rgba(15, 23, 42, 0.12);
+    color: var(--text-primary);
 }
 
 [data-theme="light"] .view-toggle-btn.active {
@@ -3205,6 +3211,9 @@ button, input, select, textarea {
 [data-theme="light"] .badge-cat-BAND { color: #BE123C; background: rgba(244, 63, 94, 0.1); border-color: rgba(244, 63, 94, 0.28); }
 [data-theme="light"] .badge-cat-BOTH { color: #4338CA; background: rgba(99, 102, 241, 0.12); border-color: rgba(99, 102, 241, 0.3); }
 [data-theme="light"] .badge-cat-VOCAL { color: #6D28D9; background: rgba(124, 58, 237, 0.1); border-color: rgba(124, 58, 237, 0.28); }
+[data-theme="light"] .badge-cat-PIANO_VOCAL,
+[data-theme="light"] .badge-cat-BAND_VOCAL,
+[data-theme="light"] .badge-cat-ALL { color: #4338CA; background: rgba(99, 102, 241, 0.12); border-color: rgba(99, 102, 241, 0.32); }
 [data-theme="light"] .badge-genre-KPOP { color: #BE185D; background: rgba(236, 72, 153, 0.12); border-color: rgba(236, 72, 153, 0.3); }
 [data-theme="light"] .badge-genre-JPOP { color: #0F766E; background: rgba(20, 184, 166, 0.12); border-color: rgba(20, 184, 166, 0.32); }
 [data-theme="light"] .badge-genre-POP { color: #C2410C; background: rgba(249, 115, 22, 0.12); border-color: rgba(249, 115, 22, 0.32); }
@@ -3215,6 +3224,10 @@ button, input, select, textarea {
 [data-theme="light"] .badge-sheet { color: #047857; }
 [data-theme="light"] .badge-meta { background: rgba(15, 23, 42, 0.05); color: var(--text-secondary); }
 [data-theme="light"] .badge-setlist-readonly { color: #B45309; }
+
+[data-theme="light"] .song-item:hover .song-title {
+    color: #4F46E5;
+}
 
 [data-theme="light"] .song-edit-link,
 [data-theme="light"] .star-btn {
@@ -3229,15 +3242,17 @@ button, input, select, textarea {
     background: rgba(245, 158, 11, 0.16);
 }
 
-[data-theme="light"] .bulk-action-bar,
 [data-theme="light"] .bulk-bar-inner {
     background: rgba(255, 255, 255, 0.96);
     border-color: var(--border-strong);
     box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
 }
 
+[data-theme="light"] .bulk-bar-count {
+    color: var(--text-primary);
+}
+
 [data-theme="light"] .bulk-select,
-[data-theme="light"] .bulk-select option,
 [data-theme="light"] .form-input,
 [data-theme="light"] .form-select,
 [data-theme="light"] .form-textarea,
@@ -3247,9 +3262,24 @@ button, input, select, textarea {
     border-color: var(--border-strong);
 }
 
+[data-theme="light"] .bulk-select option,
+[data-theme="light"] .form-select option,
+[data-theme="light"] .sort-select option,
+[data-theme="light"] .status-quick-select option {
+    background: #FFFFFF;
+    color: #0F172A;
+}
+
+[data-theme="light"] .detail-number-pill {
+    color: #0369A1;
+}
+
 [data-theme="light"] .meta-tile,
 [data-theme="light"] .memo-box,
 [data-theme="light"] .sheet-card-header,
+[data-theme="light"] .staged-file-item,
+[data-theme="light"] .sheet-bulk-bar,
+[data-theme="light"] .sheet-manage-row,
 [data-theme="light"] .req-card,
 [data-theme="light"] .overlay-range-row,
 [data-theme="light"] .overlay-color-chip {
@@ -3257,13 +3287,68 @@ button, input, select, textarea {
     border-color: var(--border-subtle);
 }
 
+[data-theme="light"] .sheet-card {
+    background: #FFFFFF;
+    border-color: var(--border-subtle);
+}
+
+[data-theme="light"] .sheet-tab-btn {
+    background: #FFFFFF;
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] .sheet-tab-btn:hover {
+    background: #F1F5F9;
+    color: var(--text-primary);
+}
+
+[data-theme="light"] .sheet-tab-btn.active {
+    background: rgba(79, 70, 229, 0.14);
+    border-color: var(--accent-indigo);
+    color: #3730A3;
+}
+
 [data-theme="light"] .memo-link {
     color: #0284C7;
+}
+
+[data-theme="light"] .memo-link:hover,
+[data-theme="light"] .memo-link:focus-visible {
+    color: #0369A1;
 }
 
 [data-theme="light"] .part-checkbox-pill {
     background: #FFFFFF;
     color: var(--text-secondary);
+}
+
+[data-theme="light"] .part-checkbox-pill:has(.part-checkbox-input:checked) {
+    color: #3730A3;
+    background: rgba(99, 102, 241, 0.14);
+    border-color: var(--accent-indigo);
+}
+
+[data-theme="light"] .part-pill-PIANO:has(.part-checkbox-input:checked) {
+    color: #0369A1;
+    background: rgba(14, 165, 233, 0.14);
+    border-color: rgba(14, 165, 233, 0.45);
+}
+
+[data-theme="light"] .part-pill-BAND:has(.part-checkbox-input:checked) {
+    color: #BE123C;
+    background: rgba(244, 63, 94, 0.12);
+    border-color: rgba(244, 63, 94, 0.42);
+}
+
+[data-theme="light"] .part-pill-VOCAL:has(.part-checkbox-input:checked) {
+    color: #6D28D9;
+    background: rgba(124, 58, 237, 0.12);
+    border-color: rgba(124, 58, 237, 0.42);
+}
+
+[data-theme="light"] .form-error,
+[data-theme="light"] .pdf-status.is-error {
+    color: #BE123C;
 }
 
 [data-theme="light"] .dropzone {
@@ -3355,4 +3440,57 @@ button, input, select, textarea {
 
 [data-theme="light"] .overlay-save-status.is-error {
     color: #BE123C;
+}
+
+/* Keep fullscreen lightbox & performance mode readable in light theme */
+[data-theme="light"] .overlay-modal {
+    color: #F3F4F6;
+}
+
+[data-theme="light"] .overlay-modal .overlay-title {
+    color: #FFFFFF;
+}
+
+[data-theme="light"] .overlay-modal .btn-secondary {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #FFFFFF;
+}
+
+[data-theme="light"] .overlay-modal .btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+[data-theme="light"] .overlay-modal .sort-select {
+    background: rgba(11, 14, 20, 0.85);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #F3F4F6;
+}
+
+[data-theme="light"] .overlay-modal .sort-select option {
+    background: #141923;
+    color: #F3F4F6;
+}
+
+[data-theme="light"] .overlay-modal .badge-meta {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #E5E7EB;
+}
+
+[data-theme="light"] .overlay-modal .pdf-mode-group {
+    background: rgba(11, 14, 20, 0.82);
+}
+
+[data-theme="light"] .overlay-modal .pdf-mode-btn {
+    color: #CBD5E1;
+}
+
+[data-theme="light"] .overlay-modal .pdf-mode-btn:hover {
+    color: #FFFFFF;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="light"] .overlay-modal .pdf-mode-btn.active {
+    color: #FFFFFF;
 }
