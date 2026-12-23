@@ -5,7 +5,7 @@
 - **공개 열람(Read-Only):** 누구나 플레이리스트 검색·필터·정렬, 곡 메타데이터(키·BPM·장르·참고 링크) 및 연주 메모 열람, 방송용 신청곡 조회·OBS 오버레이, 다크/라이트 테마 전환을 사용할 수 있습니다.
 - **승인제 악보 열람(Stealth Protection):** 슈퍼유저·스태프 또는 `UserProfile.is_sheet_approved=True`로 승인된 계정(`can_view_sheets(user)`)만 인라인 PDF.js·이미지 악보 뷰어, 확대 라이트박스, 연주 모드 및 보호 파일 스트리밍(`/sheets/<id>/file/`)에 접근할 수 있습니다. 비로그인·미승인 방문자에게는 UI·HTML 소스에서 악보 흔적을 완전히 제거하고, 파일 URL 직접 접근 시 `404`로 은닉합니다.
 - **관리자 전용 편집:** 회원가입 없이 관리자(`is_staff` / `is_superuser`) 로그인 후에만 곡 CRUD, 다중 선택 일괄 편집/전체 선택, AI 악보 스캔, 악보 다중 업로드/라벨·순서 수정/일괄 삭제, 셋리스트 즐겨찾기 토글, 방송 신청곡 큐 관리(`/requests/manage/`)가 활성화됩니다. 사이트 이름 변경(`POST /api/site-settings/`)은 **최상위 관리자(`is_superuser`) 전용**입니다.
-- **배포 호환:** PythonAnywhere 무료 호스팅(`EllyNight.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
+- **배포 호환:** PythonAnywhere 무료 호스팅(`<your-username>.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
 
 > [!WARNING]
 > **저작권 및 악보 사용 고지:** 본 저장소에는 어떠한 악보 파일(`media/`)도 포함되어 있지 않습니다. 또한 **악보바다(Akbobada) 등 저작권·무단 복제 및 재배포 금지가 명시된 상업용/유료 악보는 일절 사용하지 않습니다.** 승인제 악보 열람 권한의 법적 한계 및 책임 범위는 문서 하단 [10. 저작권 및 법적 고지](#10-저작권-및-법적-고지-악보-사용-권한-안내)를 반드시 확인해 주세요.
@@ -62,7 +62,7 @@ flowchart TD
 ## 3. 디렉터리 구조
 
 ```text
-work5/
+<project-root>/
 ├── manage.py                         # Django CLI 엔트리포인트
 ├── requirements.txt                  # 핵심 패키지 (Django, Pillow, python-dotenv, google-genai, pypdf)
 ├── .env                              # 로컬 비밀 환경 변수 (gemini-api-key, STREAM_API_KEY 등, Git 제외)
@@ -316,13 +316,13 @@ erDiagram
 
 ## 9. 로컬 실행, 테스트 및 배포
 
-### 로컬 실행 (`django_test` 가상환경 기준)
+### 로컬 실행 (Python 3.11 가상환경 기준)
 
 ```powershell
 # 1. 마이그레이션 적용
 python manage.py migrate
 
-# 2. 초기 151곡 데이터 적재 (get_or_create 기반 중복 방지, 여러 번 실행해도 안전)
+# 2. (선택 사항) 샘플 2곡 데이터 적재 (get_or_create 기반 중복 방지, 빈 목록으로 시작하려면 생략 가능)
 python manage.py seed_songs
 
 # 3. 관리자 계정 생성
