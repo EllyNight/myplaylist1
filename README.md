@@ -22,7 +22,7 @@
 | --- | --- |
 | Backend | Python 3.11, Django 5.2.20, `python-dotenv`, `google-genai`, `pypdf` |
 | Database | SQLite3 (`db.sqlite3`) |
-| Frontend | Django Template Engine, 순수 CSS (다크 스튜디오 글래스모피즘), Vanilla JS (빌드 도구 없음) |
+| Frontend | Django Template Engine, 순수 CSS (모던 스튜디오 클린 다크/라이트 테마, Pretendard + Inter, 선형 SVG), Vanilla JS (빌드 도구 없음) |
 | Media | Pillow (`>=10.4.0`), Django `FileField` (`PDF`, `PNG`, `JPG`, `JPEG`, `WEBP`) |
 | Hosting | PythonAnywhere (WSGI + `/static/` 정적 매핑, `/media/` 공개 매핑 금지 — `/sheets/<id>/file/` 보호 스트리밍) |
 
@@ -118,7 +118,7 @@ flowchart TD
     │   └── seed_songs.py             # 선택 사항 샘플 2곡 멱등 적재 커맨드 (get_or_create)
     ├── templates/playlist/
     │   ├── base.html                 # 공통 헤더(다크/라이트 토글, 최상위 관리자 사이트 이름 변경 모달)/네비게이션/토스트
-    │   ├── login.html                # 관리자 로그인 페이지 (글래스모피즘 카드)
+    │   ├── login.html                # 관리자 로그인 페이지 (스튜디오 클린 카드)
     │   ├── song_list.html            # 메인 플레이리스트 (통계 바, 필터, 리스트/카드, 일괄 편집 바)
     │   ├── song_detail.html          # 곡 상세, 메모 자동 링크, PDF.js 뷰어, 라이트박스, 연주 모드, 악보 관리
     │   ├── song_form.html            # 곡 등록/수정 폼 + 드래그 앤 드롭 업로드 + 등록 악보 일괄 관리
@@ -126,7 +126,7 @@ flowchart TD
     │   ├── request_manage.html       # 방송용 신청곡 큐 관리 대시보드 (관리자 전용)
     │   └── request_overlay.html      # OBS 브라우저 소스용 투명 신청곡 오버레이 (5초 자동 갱신)
     └── static/playlist/
-        ├── css/style.css             # 다크 모드 테마, 글래스모피즘, 반응형 레이아웃
+        ├── css/style.css             # 모던 스튜디오 클린(에디토리얼/샤프) 다크·라이트 테마, 반응형 레이아웃
         └── js/app.js                 # 실시간 필터, 일괄 선택/Shift+클릭, PDF.js 뷰어, 라이트박스/연주 모드, AJAX
 ```
 
@@ -278,6 +278,12 @@ erDiagram
 ---
 
 ## 7. 프론트엔드 작동 구조 (`app.js` & `style.css`)
+
+### 디자인 시스템 (모던 스튜디오 클린 · 에디토리얼/샤프)
+- **폰트 및 숫자 정렬:** `Pretendard`(한글) + `Inter`(영문/숫자) 조합과 `font-variant-numeric: tabular-nums`로 곡 번호(`#001`), BPM, 연주 키, 시간 메타데이터의 세로 줄을 정렬합니다.
+- **절제된 컬러 & 샤프 모서리:** 그라데이션·과도한 그림자를 제거하고 `1px` 테두리와 배경 명도 차이로만 구분합니다. (다크 `#0B0B0C`/`#141416`/`#26262A`/`#F4F4F5`, 라이트 `#FFFFFF`/`#F8F9FA`/`#E5E7EB`/`#111827`, 고대비 모노크롬 Primary CTA, 모서리 카드 `6px`·버튼/입력 `4px`·뱃지 `3px`)
+- **아이콘 통일:** 모든 UI 이모지를 제거하고 `stroke-width="1.75"`, `stroke="currentColor"` 단색 선형 인라인 SVG와 `6px` CSS 상태 점(`LIVE` 표시 등)으로 통일했습니다.
+- **반응형 리스트:** 데스크톱(`>= 1024px`)에서는 `1px` 수평 구분선으로 나뉜 스튜디오 테이블 행(Row), 태블릿/모바일(`< 1024px`)에서는 넘침 방지(`min-width: 0`)를 적용한 샤프 2단 카드형 레이아웃으로 자동 전환됩니다. (OBS 오버레이 `/overlay/requests/` 투명 스타일 및 전체화면 연주 모드 `:fullscreen`/`100dvh`는 독립 유지)
 
 ### 7-1. 메인 플레이리스트 (`/`)
 - 서버가 곡 목록과 요약 통계를 내려줍니다. `with_sheets` 통계 카드, `data-sheets` 속성, `악보 있음` 필터 칩은 **`can_view_sheets=True`일 때만** 렌더링되며, 미승인·비로그인 시에는 3열 통계(`전체 곡`, `완곡 가능`, `셋리스트`)만 표시되고 `?has_sheets=1` 파라미터도 무시됩니다.

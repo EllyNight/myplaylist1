@@ -52,14 +52,30 @@
     {{ stream_state|json_script:"stream-state-data" }}
     <div class="overlay-customizer-header" style="margin-bottom: 14px;">
         <div>
-            <h2 class="section-title" style="margin: 0;">📡 치지직 방송 감지 &amp; 신청곡 승인 제어</h2>
+            <h2 class="section-title" style="margin: 0;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="2"/>
+                    <path d="M16.24 7.76a6 6 0 0 1 0 8.49"/>
+                    <path d="M7.76 16.24a6 6 0 0 1 0-8.49"/>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                    <path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>
+                </svg>
+                치지직 방송 감지 &amp; 신청곡 승인 제어
+            </h2>
             <p class="overlay-customizer-sub">방송 중(LIVE)으로 판별될 때만 비로그인 방문자에게 곡 신청 버튼이 노출됩니다. (API 결과 60초 캐싱)</p>
         </div>
         <div class="stream-status-wrap">
             <span id="stream-live-pill" class="stream-status-pill {% if stream_state.is_live %}is-live{% elif stream_state.chzzk_status == 'error' %}is-error{% else %}is-offline{% endif %}">
-                {% if stream_state.is_live %}🔴 방송 중{% elif stream_state.chzzk_status == 'error' %}⚠️ API 연결 불가{% else %}⚫ 오프라인{% endif %}
+                {% if stream_state.is_live %}<span class="status-dot dot-live" aria-hidden="true"></span><span>LIVE 방송 중</span>{% elif stream_state.chzzk_status == 'error' %}<span class="status-dot dot-error" aria-hidden="true"></span><span>API 연결 불가</span>{% else %}<span class="status-dot dot-offline" aria-hidden="true"></span><span>오프라인</span>{% endif %}
             </span>
-            <button type="button" id="stream-refresh-btn" class="btn btn-secondary btn-sm">🔄 감지 새로고침</button>
+            <button type="button" id="stream-refresh-btn" class="btn btn-secondary btn-sm">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"/>
+                    <polyline points="1 20 1 14 7 14"/>
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                </svg>
+                감지 새로고침
+            </button>
         </div>
     </div>
     <div id="stream-status-detail" class="stream-status-detail">
@@ -103,8 +119,18 @@
         <div class="stream-approve-wrap">
             <span class="overlay-control-label">신청곡 승인 모드</span>
             <div class="stream-approve-group" role="group" aria-label="신청곡 승인 모드 선택">
-                <button type="button" class="pdf-mode-btn {% if stream_state.auto_approve_requests %}active{% endif %}" data-approve-mode="auto">⚡ 자동 승인 모드</button>
-                <button type="button" class="pdf-mode-btn {% if not stream_state.auto_approve_requests %}active{% endif %}" data-approve-mode="manual">🛡️ 수동 승인 모드</button>
+                <button type="button" class="pdf-mode-btn {% if stream_state.auto_approve_requests %}active{% endif %}" data-approve-mode="auto">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                    </svg>
+                    자동 승인 모드
+                </button>
+                <button type="button" class="pdf-mode-btn {% if not stream_state.auto_approve_requests %}active{% endif %}" data-approve-mode="manual">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                    수동 승인 모드
+                </button>
             </div>
             <small id="stream-control-msg" class="stream-control-msg"></small>
         </div>
@@ -116,7 +142,20 @@
     {{ overlay_settings|json_script:"overlay-settings-data" }}
     <div class="overlay-customizer-header">
         <div>
-            <h2 class="section-title" style="margin: 0;">🎨 OBS 오버레이 커스텀</h2>
+            <h2 class="section-title" style="margin: 0;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="4" y1="21" x2="4" y2="14"/>
+                    <line x1="4" y1="10" x2="4" y2="3"/>
+                    <line x1="12" y1="21" x2="12" y2="12"/>
+                    <line x1="12" y1="8" x2="12" y2="3"/>
+                    <line x1="20" y1="21" x2="20" y2="16"/>
+                    <line x1="20" y1="12" x2="20" y2="3"/>
+                    <line x1="1" y1="14" x2="7" y2="14"/>
+                    <line x1="9" y1="8" x2="15" y2="8"/>
+                    <line x1="17" y1="16" x2="23" y2="16"/>
+                </svg>
+                OBS 오버레이 커스텀
+            </h2>
             <p class="overlay-customizer-sub">색상·위치·크기를 바꾸면 미리보기에 즉시 반영되며, 저장 후 최대 5초 안에 OBS 화면에 자동 적용됩니다.</p>
         </div>
         <div class="overlay-url-bar">
@@ -130,10 +169,10 @@
             <div class="overlay-control-group">
                 <label class="overlay-control-label">화면 위치</label>
                 <div class="overlay-pos-grid" role="radiogroup" aria-label="오버레이 위치 선택">
-                    <button type="button" class="overlay-pos-btn" data-overlay-pos="top-left">↖ 좌측 상단</button>
-                    <button type="button" class="overlay-pos-btn" data-overlay-pos="top-right">↗ 우측 상단</button>
-                    <button type="button" class="overlay-pos-btn" data-overlay-pos="bottom-left">↙ 좌측 하단</button>
-                    <button type="button" class="overlay-pos-btn" data-overlay-pos="bottom-right">↘ 우측 하단</button>
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="top-left">좌측 상단</button>
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="top-right">우측 상단</button>
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="bottom-left">좌측 하단</button>
+                    <button type="button" class="overlay-pos-btn" data-overlay-pos="bottom-right">우측 하단</button>
                 </div>
             </div>
 
@@ -250,7 +289,13 @@
 
 <!-- Pending Approval Queue (Manual Approval Mode) -->
 <section class="glass-card sheet-section pending-section" id="pending-requests-section">
-    <h2 class="section-title" style="margin-bottom: 14px;">🛡️ 승인 대기 중인 신청곡 ({{ pending_requests|length }})</h2>
+    <h2 class="section-title" style="margin-bottom: 14px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <polyline points="9 12 11 14 15 10"/>
+        </svg>
+        승인 대기 중인 신청곡 ({{ pending_requests|length }})
+    </h2>
     <div class="req-list">
         {% for req in pending_requests %}
         <article class="req-card req-card-pending" data-req-id="{{ req.pk }}">
@@ -267,8 +312,19 @@
                 <div class="req-meta">신청자: <strong>{{ req.requester }}</strong>{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.created_at|date:"H:i" }}</div>
             </div>
             <div class="req-actions">
-                <button type="button" class="btn btn-emerald btn-sm" data-req-status="WAITING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">✅ 승인</button>
-                <button type="button" class="btn btn-danger btn-sm" data-req-status="SKIPPED" data-req-url="{% url 'playlist:api_request_status' req.pk %}">❌ 거절</button>
+                <button type="button" class="btn btn-emerald btn-sm" data-req-status="WAITING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                    승인
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" data-req-status="SKIPPED" data-req-url="{% url 'playlist:api_request_status' req.pk %}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                    거절
+                </button>
             </div>
         </article>
         {% empty %}
@@ -614,7 +670,7 @@
                     document.execCommand('copy');
                 }
                 const prevText = copyUrlBtn.textContent;
-                copyUrlBtn.textContent = '복사됨 ✓';
+                copyUrlBtn.textContent = '복사됨';
                 setTimeout(() => { copyUrlBtn.textContent = prevText; }, 1800);
             } catch (err) {
                 urlInput.select();
@@ -653,13 +709,13 @@
             statusPill.classList.remove('is-live', 'is-error', 'is-offline');
             if (state.is_live) {
                 statusPill.classList.add('is-live');
-                statusPill.textContent = '🔴 방송 중';
+                statusPill.innerHTML = '<span class="status-dot dot-live" aria-hidden="true"></span><span>LIVE 방송 중</span>';
             } else if (state.chzzk_status === 'error') {
                 statusPill.classList.add('is-error');
-                statusPill.textContent = '⚠️ API 연결 불가';
+                statusPill.innerHTML = '<span class="status-dot dot-error" aria-hidden="true"></span><span>API 연결 불가</span>';
             } else {
                 statusPill.classList.add('is-offline');
-                statusPill.textContent = '⚫ 오프라인';
+                statusPill.innerHTML = '<span class="status-dot dot-offline" aria-hidden="true"></span><span>오프라인</span>';
             }
 
             const parts = [];

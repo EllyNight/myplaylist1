@@ -12,8 +12,8 @@
 {% block content %}
 {% if is_live %}
 <div id="live-status-banner" class="live-banner" role="status" aria-live="polite">
-    <span class="live-dot" aria-hidden="true"></span>
-    <strong>🔴 LIVE 방송 중 · 곡 신청 가능</strong>
+    <span class="live-tag"><span class="live-dot" aria-hidden="true"></span>LIVE</span>
+    <strong>방송 중 · 곡 신청 가능</strong>
     <span class="live-banner-sub">{% if auto_approve_requests %}신청곡이 대기열과 오버레이에 바로 반영됩니다.{% else %}스트리머 승인 후 대기열에 반영됩니다.{% endif %}</span>
 </div>
 {% endif %}
@@ -21,7 +21,7 @@
 <!-- Top Breadcrumb & Prev/Next Song Nav -->
 <div class="detail-nav">
     <a href="{% url 'playlist:song_list' %}" class="btn btn-secondary btn-sm">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 18 9 12 15 6"/>
         </svg>
         목록으로
@@ -56,7 +56,12 @@
                 <span class="badge badge-sheet">악보 {{ sheets|length }}개</span>
                 {% endif %}
                 {% if not can_edit_playlist and song.is_setlist %}
-                <span class="badge badge-setlist-readonly">★ 셋리스트 선정됨</span>
+                <span class="badge badge-setlist-readonly">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                    </svg>
+                    셋리스트 선정됨
+                </span>
                 {% endif %}
             </div>
             <h1 class="detail-title">{{ song.title }}</h1>
@@ -73,7 +78,12 @@
                 data-song-title="{{ song.title }}"
                 data-song-artist="{{ song.artist }}"
             >
-                🎵 신청하기
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V5l12-2v13"/>
+                    <circle cx="6" cy="18" r="3"/>
+                    <circle cx="18" cy="16" r="3"/>
+                </svg>
+                신청하기
             </button>
             {% endif %}
 
@@ -84,7 +94,7 @@
                 data-toggle-setlist="{% url 'playlist:toggle_setlist' song.pk %}"
                 aria-pressed="{% if song.is_setlist %}true{% else %}false{% endif %}"
             >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="{% if song.is_setlist %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="{% if song.is_setlist %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
                 </svg>
                 <span data-setlist-label>{% if song.is_setlist %}셋리스트 선정됨{% else %}셋리스트 추가{% endif %}</span>
@@ -93,7 +103,7 @@
 
             {% if can_view_sheets and sheets %}
             <button type="button" class="btn btn-primary" data-open-performance="0">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="15 3 21 3 21 9"/>
                     <polyline points="9 21 3 21 3 15"/>
                     <line x1="21" y1="3" x2="14" y2="10"/>
@@ -107,7 +117,11 @@
                 {% if sheets %}
                     {% if song.is_ai_scanned %}
                     <button type="button" id="ai-scan-sheet-btn" class="btn btn-emerald" disabled title="이미 AI 스캔이 완료된 곡입니다">
-                        ✅ AI 스캔 완료
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                            <polyline points="22 4 12 14.01 9 11.01"/>
+                        </svg>
+                        AI 스캔 완료
                     </button>
                     {% else %}
                     <button
@@ -116,7 +130,10 @@
                         class="btn btn-ai-scan"
                         data-scan-url="{% url 'playlist:scan_song_sheet' song.pk %}"
                     >
-                        ✨ AI 악보 스캔
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/>
+                        </svg>
+                        AI 악보 스캔
                     </button>
                     {% endif %}
                 {% endif %}
@@ -169,7 +186,7 @@
                 {% if song.reference_url %}
                 <a href="{{ song.reference_url }}" target="_blank" rel="noopener noreferrer" class="memo-link" style="display: inline-flex; align-items: center; gap: 5px;">
                     영상 열기
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
                         <polyline points="15 3 21 3 21 9"/>
                         <line x1="10" y1="14" x2="21" y2="3"/>
@@ -184,7 +201,7 @@
 
     <div class="memo-box">
         <div class="memo-box-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
@@ -205,7 +222,7 @@
 <section class="glass-card sheet-section" id="sheet-viewer-section">
     <div class="section-header">
         <h2 class="section-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                 <polyline points="14 2 14 8 20 8"/>
                 <line x1="8" y1="13" x2="16" y2="13"/>
@@ -218,7 +235,7 @@
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             {% if sheets %}
             <button type="button" class="btn btn-primary btn-sm" data-open-performance="0">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="15 3 21 3 21 9"/>
                     <polyline points="9 21 3 21 3 15"/>
                     <line x1="21" y1="3" x2="14" y2="10"/>
@@ -335,7 +352,7 @@
 <section class="glass-card sheet-section" id="sheet-upload-section">
     <div class="section-header">
         <h2 class="section-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="17 8 12 3 7 8"/>
                 <line x1="12" y1="3" x2="12" y2="15"/>
@@ -356,7 +373,7 @@
                 multiple
                 accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
             >
-            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#818CF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--text-secondary);">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="17 8 12 3 7 8"/>
                 <line x1="12" y1="3" x2="12" y2="15"/>

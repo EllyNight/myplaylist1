@@ -668,8 +668,8 @@ class PlaylistAppTests(TestCase):
 
         # Before scan: active scan button shown
         detail_before = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
-        self.assertContains(detail_before, '✨ AI 악보 스캔')
-        self.assertNotContains(detail_before, '✅ AI 스캔 완료')
+        self.assertContains(detail_before, 'AI 악보 스캔')
+        self.assertNotContains(detail_before, 'AI 스캔 완료')
 
         # First scan succeeds
         resp = self.client.post(
@@ -691,7 +691,7 @@ class PlaylistAppTests(TestCase):
 
         # After scan: button disabled with completed label
         detail_after = self.client.get(reverse('playlist:song_detail', args=[song.pk]))
-        self.assertContains(detail_after, '✅ AI 스캔 완료')
+        self.assertContains(detail_after, 'AI 스캔 완료')
         self.assertContains(detail_after, 'disabled')
 
         # Second direct POST blocked with 400 and does NOT call Gemini again

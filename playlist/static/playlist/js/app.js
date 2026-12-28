@@ -93,7 +93,7 @@
             }
 
             showToast(
-                isSetlist ? '★ 셋리스트에 추가되었습니다.' : '셋리스트에서 제외되었습니다.',
+                isSetlist ? '셋리스트에 추가되었습니다.' : '셋리스트에서 제외되었습니다.',
                 isSetlist ? 'amber' : 'success'
             );
         } catch (err) {
@@ -2057,6 +2057,12 @@
     /* ----------------------------------------------------------------------
        9. Gemini AI Sheet Scanner (Single & Bulk — Admin Only)
        ---------------------------------------------------------------------- */
+    const AI_SCANNED_DONE_HTML =
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>' +
+        '<polyline points="22 4 12 14.01 9 11.01"/>' +
+        '</svg> AI 스캔 완료';
+
     const aiScanBtn = document.getElementById('ai-scan-sheet-btn');
     if (aiScanBtn && aiScanBtn.dataset.scanUrl) {
         const originalHtml = aiScanBtn.innerHTML;
@@ -2078,7 +2084,7 @@
                 if (!resp.ok || !data.ok) {
                     if (data.is_ai_scanned) {
                         aiScanBtn.className = 'btn btn-emerald';
-                        aiScanBtn.innerHTML = '✅ AI 스캔 완료';
+                        aiScanBtn.innerHTML = AI_SCANNED_DONE_HTML;
                         aiScanBtn.disabled = true;
                         showToast(data.error || '이미 AI 스캔이 완료된 곡입니다.', 'amber');
                         return;
@@ -2096,7 +2102,7 @@
                 }
 
                 aiScanBtn.className = 'btn btn-emerald';
-                aiScanBtn.innerHTML = '✅ AI 스캔 완료';
+                aiScanBtn.innerHTML = AI_SCANNED_DONE_HTML;
                 aiScanBtn.disabled = true;
                 aiScanBtn.title = '이미 AI 스캔이 완료된 곡입니다';
 
@@ -2205,12 +2211,29 @@
     /* ----------------------------------------------------------------------
        9. Dark / Light Theme Toggle (persisted in localStorage 'pb_theme')
        ---------------------------------------------------------------------- */
+    const SUN_ICON_SVG =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<circle cx="12" cy="12" r="4"/>' +
+        '<line x1="12" y1="2" x2="12" y2="4"/>' +
+        '<line x1="12" y1="20" x2="12" y2="22"/>' +
+        '<line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/>' +
+        '<line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/>' +
+        '<line x1="2" y1="12" x2="4" y2="12"/>' +
+        '<line x1="20" y1="12" x2="22" y2="12"/>' +
+        '<line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/>' +
+        '<line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>' +
+        '</svg>';
+    const MOON_ICON_SVG =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>' +
+        '</svg>';
+
     const themeToggleBtn = document.getElementById('theme-toggle-btn');
     function syncThemeButton() {
         if (!themeToggleBtn) return;
         const current = document.documentElement.getAttribute('data-theme') || 'dark';
         const isLight = current === 'light';
-        themeToggleBtn.textContent = isLight ? '🌙' : '☀️';
+        themeToggleBtn.innerHTML = isLight ? MOON_ICON_SVG : SUN_ICON_SVG;
         themeToggleBtn.title = isLight ? '다크 모드로 전환' : '라이트 모드로 전환';
         themeToggleBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
     }
