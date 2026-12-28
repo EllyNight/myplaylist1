@@ -6,13 +6,14 @@
     <title>OBS 신청곡 오버레이 | {{ site_name }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
     <style>
         :root {
             --accent-color: #38bdf8;
-            --text-color: #ffffff;
+            --text-color: #f4f4f5;
             --bg-rgba: rgba(15, 23, 42, 0.7);
-            --accent-bg-rgba: rgba(56, 189, 248, 0.24);
+            --accent-bg-rgba: rgba(56, 189, 248, 0.15);
             --font-size: 16px;
             --margin-x: 24px;
             --margin-y: 24px;
@@ -23,15 +24,15 @@
             width: 100vw;
             height: 100vh;
             overflow: hidden;
-            font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'Pretendard Variable', 'Pretendard', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             color: var(--text-color);
+            -webkit-font-smoothing: antialiased;
         }
         .overlay-wrap {
             position: fixed;
-            width: min(440px, calc(100vw - var(--margin-x) * 2));
+            width: min(420px, calc(100vw - var(--margin-x) * 2));
             display: flex;
             flex-direction: column;
-            gap: 0.55em;
             font-size: var(--font-size);
             color: var(--text-color);
             transition: top 0.2s ease, right 0.2s ease, bottom 0.2s ease, left 0.2s ease;
@@ -60,122 +61,282 @@
             align-items: flex-end;
             text-align: right;
         }
+        .overlay-panel {
+            width: 100%;
+            border-radius: 6px;
+            background: var(--bg-rgba);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            overflow: hidden;
+        }
+        .overlay-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.6em;
+            padding: 0.62em 0.85em;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+        }
         .overlay-heading {
-            font-size: 0.78em;
-            font-weight: 800;
-            letter-spacing: 0.08em;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45em;
+            font-family: 'Inter', 'Pretendard Variable', sans-serif;
+            font-size: 0.68em;
+            font-weight: 600;
+            letter-spacing: 0.10em;
             text-transform: uppercase;
+            color: var(--text-color);
+            opacity: 0.88;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        }
+        .overlay-heading svg {
+            flex-shrink: 0;
+            opacity: 0.82;
+        }
+        .overlay-count-badge {
+            font-family: 'Inter', 'Pretendard Variable', sans-serif;
+            font-variant-numeric: tabular-nums;
+            font-size: 0.64em;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            padding: 0.18em 0.5em;
+            border-radius: 3px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.06);
             color: var(--accent-color);
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92), 0 0 3px rgba(0, 0, 0, 0.95);
+            white-space: nowrap;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         #overlay-playing {
             width: 100%;
         }
         .now-playing {
-            padding: 0.75em 0.95em;
-            border-radius: 0.85em;
+            padding: 0.75em 0.85em;
             background: var(--accent-bg-rgba);
-            border: 1px solid var(--accent-color);
-            border-left: 4px solid var(--accent-color);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+            border-left: 3px solid var(--accent-color);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+            text-align: left;
         }
-        .overlay-wrap.pos-top-right .now-playing,
-        .overlay-wrap.pos-bottom-right .now-playing {
-            border-left-width: 1px;
-            border-right: 4px solid var(--accent-color);
+        .np-label-row {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4em;
+            margin-bottom: 0.28em;
+        }
+        .np-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--accent-color);
+            flex-shrink: 0;
         }
         .np-badge {
-            font-size: 0.7em;
-            font-weight: 800;
-            letter-spacing: 0.06em;
+            font-family: 'Inter', 'Pretendard Variable', sans-serif;
+            font-size: 0.64em;
+            font-weight: 700;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
             color: var(--accent-color);
-            margin-bottom: 0.2em;
-            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .np-title {
-            font-size: 1.08em;
-            font-weight: 800;
+            font-size: 1em;
+            font-weight: 600;
             line-height: 1.3;
             color: var(--text-color);
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .np-meta {
             margin-top: 0.2em;
-            font-size: 0.78em;
+            font-size: 0.76em;
+            font-weight: 400;
             color: var(--text-color);
-            opacity: 0.92;
-            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
+            opacity: 0.76;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        }
+        .queue-section {
+            width: 100%;
+        }
+        .queue-sublabel {
+            font-family: 'Inter', 'Pretendard Variable', sans-serif;
+            font-size: 0.6em;
+            font-weight: 600;
+            letter-spacing: 0.10em;
+            text-transform: uppercase;
+            color: var(--text-color);
+            opacity: 0.56;
+            padding: 0.5em 0.85em 0.22em;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .queue-list {
             width: 100%;
             display: flex;
             flex-direction: column;
-            gap: 0.38em;
         }
         .queue-item {
             display: flex;
-            align-items: center;
+            align-items: baseline;
             gap: 0.65em;
-            padding: 0.55em 0.78em;
-            border-radius: 0.65em;
-            background: var(--bg-rgba);
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+            padding: 0.52em 0.85em;
+            min-width: 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         }
-        .overlay-wrap.pos-top-right .queue-item,
-        .overlay-wrap.pos-bottom-right .queue-item {
-            flex-direction: row-reverse;
-        }
-        .overlay-wrap.is-transparent-bg .now-playing,
-        .overlay-wrap.is-transparent-bg .queue-item {
-            background: transparent;
-            border-color: transparent;
-            box-shadow: none;
-            padding-left: 0;
-            padding-right: 0;
+        .queue-item:last-child {
+            border-bottom: none;
         }
         .q-idx {
-            font-size: 0.8em;
-            font-weight: 800;
+            font-family: 'Inter', 'Pretendard Variable', sans-serif;
+            font-variant-numeric: tabular-nums;
+            font-size: 0.74em;
+            font-weight: 600;
+            letter-spacing: -0.015em;
             color: var(--accent-color);
-            min-width: 1.2em;
-            text-align: center;
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
+            min-width: 1.55em;
+            flex-shrink: 0;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .q-body {
             min-width: 0;
             flex: 1;
+            text-align: left;
         }
         .q-title {
-            font-size: 0.92em;
-            font-weight: 700;
+            font-size: 0.88em;
+            font-weight: 600;
             color: var(--text-color);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .q-req {
-            font-size: 0.74em;
+            margin-top: 0.08em;
+            font-size: 0.72em;
+            font-weight: 400;
             color: var(--text-color);
-            opacity: 0.84;
-            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
+            opacity: 0.72;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .empty-hint {
-            font-size: 0.85em;
-            font-weight: 600;
+            padding: 0.75em 0.85em;
+            font-size: 0.8em;
+            font-weight: 500;
             color: var(--text-color);
-            opacity: 0.85;
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
+            opacity: 0.72;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        }
+
+        /* Right-Alignment Mirroring */
+        .overlay-wrap.pos-top-right .overlay-header,
+        .overlay-wrap.pos-bottom-right .overlay-header,
+        .overlay-wrap.pos-top-right .overlay-heading,
+        .overlay-wrap.pos-bottom-right .overlay-heading,
+        .overlay-wrap.pos-top-right .np-label-row,
+        .overlay-wrap.pos-bottom-right .np-label-row,
+        .overlay-wrap.pos-top-right .queue-item,
+        .overlay-wrap.pos-bottom-right .queue-item {
+            flex-direction: row-reverse;
+        }
+        .overlay-wrap.pos-top-right .now-playing,
+        .overlay-wrap.pos-bottom-right .now-playing {
+            border-left: none;
+            border-right: 3px solid var(--accent-color);
+            text-align: right;
+        }
+        .overlay-wrap.pos-top-right .q-idx,
+        .overlay-wrap.pos-bottom-right .q-idx,
+        .overlay-wrap.pos-top-right .queue-sublabel,
+        .overlay-wrap.pos-bottom-right .queue-sublabel,
+        .overlay-wrap.pos-top-right .q-body,
+        .overlay-wrap.pos-bottom-right .q-body,
+        .overlay-wrap.pos-top-right .empty-hint,
+        .overlay-wrap.pos-bottom-right .empty-hint {
+            text-align: right;
+        }
+
+        /* 0% Background Opacity: hide surface border & blur, keep crisp text-shadow */
+        .overlay-wrap.is-transparent-bg .overlay-panel {
+            background: transparent;
+            border-color: transparent;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+        }
+        .overlay-wrap.is-transparent-bg .overlay-header {
+            border-bottom-color: transparent;
+            padding-left: 0;
+            padding-right: 0;
+        }
+        .overlay-wrap.is-transparent-bg .overlay-count-badge {
+            background: transparent;
+            border-color: rgba(255, 255, 255, 0.24);
+        }
+        .overlay-wrap.is-transparent-bg .now-playing {
+            background: transparent;
+            border-bottom-color: transparent;
+            padding-left: 0.68em;
+            padding-right: 0;
+        }
+        .overlay-wrap.is-transparent-bg.pos-top-right .now-playing,
+        .overlay-wrap.is-transparent-bg.pos-bottom-right .now-playing {
+            padding-left: 0;
+            padding-right: 0.68em;
+        }
+        .overlay-wrap.is-transparent-bg .queue-sublabel,
+        .overlay-wrap.is-transparent-bg .queue-item,
+        .overlay-wrap.is-transparent-bg .empty-hint {
+            border-bottom-color: transparent;
+            padding-left: 0;
+            padding-right: 0;
+        }
+        .overlay-wrap.is-transparent-bg .overlay-heading,
+        .overlay-wrap.is-transparent-bg .overlay-count-badge,
+        .overlay-wrap.is-transparent-bg .np-badge,
+        .overlay-wrap.is-transparent-bg .np-title,
+        .overlay-wrap.is-transparent-bg .np-meta,
+        .overlay-wrap.is-transparent-bg .queue-sublabel,
+        .overlay-wrap.is-transparent-bg .q-idx,
+        .overlay-wrap.is-transparent-bg .q-title,
+        .overlay-wrap.is-transparent-bg .q-req,
+        .overlay-wrap.is-transparent-bg .empty-hint {
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.88), 0 0 2px rgba(0, 0, 0, 0.92);
         }
     </style>
 </head>
 <body>
     {{ overlay_settings|json_script:"initial-overlay-settings" }}
-    <div class="overlay-wrap pos-top-left" id="overlay-root">
-        <div class="overlay-heading">REQUEST QUEUE</div>
-        <div id="overlay-playing"></div>
-        <div class="queue-list" id="overlay-waiting"></div>
+    <div class="overlay-wrap pos-{{ overlay_settings.position|default:'top-left' }}{% if overlay_settings.bg_opacity <= 0 %} is-transparent-bg{% endif %}" id="overlay-root">
+        <div class="overlay-panel">
+            <div class="overlay-header">
+                <div class="overlay-heading">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="8" y1="6" x2="21" y2="6"/>
+                        <line x1="8" y1="12" x2="21" y2="12"/>
+                        <line x1="8" y1="18" x2="21" y2="18"/>
+                        <line x1="3" y1="6" x2="3.01" y2="6"/>
+                        <line x1="3" y1="12" x2="3.01" y2="12"/>
+                        <line x1="3" y1="18" x2="3.01" y2="18"/>
+                    </svg>
+                    <span>REQUEST QUEUE</span>
+                </div>
+                <span class="overlay-count-badge" id="overlay-queue-count">QUEUE 00</span>
+            </div>
+            <div id="overlay-playing"></div>
+            <div class="queue-section" id="overlay-waiting-wrap">
+                <div class="queue-sublabel" id="overlay-upnext-label" style="display: none;">UP NEXT</div>
+                <div class="queue-list" id="overlay-waiting"></div>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -183,7 +344,9 @@
         const QUEUE_URL = '{% url "playlist:api_requests_queue" %}';
         const VALID_POSITIONS = new Set(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
         const rootEl = document.getElementById('overlay-root');
+        const countEl = document.getElementById('overlay-queue-count');
         const playingEl = document.getElementById('overlay-playing');
+        const upNextLabelEl = document.getElementById('overlay-upnext-label');
         const waitingEl = document.getElementById('overlay-waiting');
         let currentMaxItems = 5;
 
@@ -206,17 +369,21 @@
             return `rgba(${r}, ${g}, ${b}, ${alpha})`;
         }
 
+        function pad2(num) {
+            return String(Math.max(0, Number(num) || 0)).padStart(2, '0');
+        }
+
         function applySettings(s) {
             if (!s || typeof s !== 'object') return;
             const pos = VALID_POSITIONS.has(s.position) ? s.position : 'top-left';
             const marginX = Number.isFinite(Number(s.margin_x)) ? Math.max(0, Number(s.margin_x)) : 24;
             const marginY = Number.isFinite(Number(s.margin_y)) ? Math.max(0, Number(s.margin_y)) : 24;
             const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : '#38bdf8';
-            const text = /^#[0-9a-fA-F]{6}$/.test(s.text_color || '') ? s.text_color : '#ffffff';
+            const text = /^#[0-9a-fA-F]{6}$/.test(s.text_color || '') ? s.text_color : '#f4f4f5';
             const bg = /^#[0-9a-fA-F]{6}$/.test(s.bg_color || '') ? s.bg_color : '#0f172a';
             const opacityNum = Number.isFinite(Number(s.bg_opacity)) ? Math.max(0, Math.min(100, Number(s.bg_opacity))) : 70;
             const alpha = opacityNum / 100;
-            const accentBgAlpha = alpha > 0 ? Math.min(0.45, alpha * 0.34) : 0;
+            const accentBgAlpha = alpha > 0 ? Math.min(0.24, alpha * 0.22) : 0;
             const fontSize = Number.isFinite(Number(s.font_size)) ? Math.max(12, Math.min(28, Number(s.font_size))) : 16;
             const maxItems = Number.isFinite(Number(s.max_items)) ? Math.max(1, Math.min(10, Number(s.max_items))) : 5;
 
@@ -249,36 +416,46 @@
                     applySettings(data.settings);
                 }
                 const playing = Array.isArray(data.playing) ? data.playing : [];
-                const waiting = Array.isArray(data.waiting) ? data.waiting.slice(0, currentMaxItems) : [];
+                const allWaiting = Array.isArray(data.waiting) ? data.waiting : [];
+                const waiting = allWaiting.slice(0, currentMaxItems);
+
+                if (countEl) {
+                    countEl.textContent = `QUEUE ${pad2(allWaiting.length)}`;
+                }
 
                 if (playing.length > 0) {
                     const p = playing[0];
                     const titleText = p.artist ? `${p.song_title} — ${p.artist}` : p.song_title;
+                    const metaText = p.message ? `${p.requester} · ${p.message}` : `${p.requester}`;
                     playingEl.innerHTML =
                         `<div class="now-playing">` +
-                        `<div class="np-badge">NOW PLAYING</div>` +
+                        `<div class="np-label-row"><span class="np-dot" aria-hidden="true"></span><span class="np-badge">NOW PLAYING</span></div>` +
                         `<div class="np-title">${escapeHtml(titleText)}</div>` +
-                        `<div class="np-meta">신청: ${escapeHtml(p.requester)}${p.message ? ' · ' + escapeHtml(p.message) : ''}</div>` +
+                        `<div class="np-meta">${escapeHtml(metaText)}</div>` +
                         `</div>`;
                 } else {
                     playingEl.innerHTML = '';
                 }
 
                 if (waiting.length > 0) {
+                    if (upNextLabelEl) upNextLabelEl.style.display = '';
                     waitingEl.innerHTML = waiting.map((item, idx) => {
                         const titleText = item.artist ? `${item.song_title} — ${item.artist}` : item.song_title;
+                        const metaText = item.message ? `${item.requester} · ${item.message}` : `${item.requester}`;
                         return (
                             `<div class="queue-item">` +
-                            `<span class="q-idx">${idx + 1}</span>` +
+                            `<span class="q-idx">${pad2(idx + 1)}</span>` +
                             `<div class="q-body">` +
                             `<div class="q-title">${escapeHtml(titleText)}</div>` +
-                            `<div class="q-req">${escapeHtml(item.requester)}</div>` +
+                            `<div class="q-req">${escapeHtml(metaText)}</div>` +
                             `</div></div>`
                         );
                     }).join('');
                 } else if (!playing.length) {
+                    if (upNextLabelEl) upNextLabelEl.style.display = 'none';
                     waitingEl.innerHTML = '<div class="empty-hint">대기 중인 신청곡이 없습니다</div>';
                 } else {
+                    if (upNextLabelEl) upNextLabelEl.style.display = 'none';
                     waitingEl.innerHTML = '';
                 }
             } catch (e) {

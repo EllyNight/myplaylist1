@@ -264,13 +264,32 @@
             <div class="overlay-preview-label">실시간 미리보기 (OBS 16:9 비율 축소)</div>
             <div class="overlay-preview-stage" id="overlay-preview-stage">
                 <div class="overlay-preview-widget pos-top-left" id="overlay-preview-widget">
-                    <div class="pv-heading">REQUEST QUEUE</div>
-                    <div class="pv-now-playing">
-                        <div class="pv-np-badge">NOW PLAYING</div>
-                        <div class="pv-np-title">사건의 지평선 — 윤하</div>
-                        <div class="pv-np-meta">신청: 시청자A · 완곡 부탁드려요</div>
+                    <div class="pv-panel">
+                        <div class="pv-header">
+                            <div class="pv-heading">
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="8" y1="6" x2="21" y2="6"/>
+                                    <line x1="8" y1="12" x2="21" y2="12"/>
+                                    <line x1="8" y1="18" x2="21" y2="18"/>
+                                    <line x1="3" y1="6" x2="3.01" y2="6"/>
+                                    <line x1="3" y1="12" x2="3.01" y2="12"/>
+                                    <line x1="3" y1="18" x2="3.01" y2="18"/>
+                                </svg>
+                                <span>REQUEST QUEUE</span>
+                            </div>
+                            <span class="pv-count-badge" id="overlay-preview-count">QUEUE 05</span>
+                        </div>
+                        <div class="pv-now-playing">
+                            <div class="pv-np-label-row">
+                                <span class="pv-np-dot" aria-hidden="true"></span>
+                                <span class="pv-np-badge">NOW PLAYING</span>
+                            </div>
+                            <div class="pv-np-title">사건의 지평선 — 윤하</div>
+                            <div class="pv-np-meta">시청자A · 완곡 부탁드려요</div>
+                        </div>
+                        <div class="pv-sublabel">UP NEXT</div>
+                        <div class="pv-queue-list" id="overlay-preview-waiting"></div>
                     </div>
-                    <div class="pv-queue-list" id="overlay-preview-waiting"></div>
                 </div>
             </div>
         </div>
@@ -530,6 +549,7 @@
         const fontSizeVal = document.getElementById('overlay-font-size-val');
         const maxItemsSelect = document.getElementById('overlay-max-items');
         const previewWidget = document.getElementById('overlay-preview-widget');
+        const previewCount = document.getElementById('overlay-preview-count');
         const previewWaiting = document.getElementById('overlay-preview-waiting');
         const saveBtn = document.getElementById('overlay-save-btn');
         const resetBtn = document.getElementById('overlay-reset-btn');
@@ -577,9 +597,13 @@
             maxItemsSelect.value = String(state.max_items);
         }
 
+        function pad2(num) {
+            return String(Math.max(0, Number(num) || 0)).padStart(2, '0');
+        }
+
         function renderPreview() {
             const alpha = Math.max(0, Math.min(100, Number(state.bg_opacity))) / 100;
-            const accentAlpha = Math.max(alpha, alpha > 0 ? Math.min(0.95, alpha + 0.14) : 0);
+            const accentBgAlpha = alpha > 0 ? Math.min(0.24, alpha * 0.22) : 0;
             const scaledFont = Math.max(8, Math.round(Number(state.font_size) * 0.56 * 10) / 10);
             const scaledMarginX = Math.round(Number(state.margin_x) * 0.35);
             const scaledMarginY = Math.round(Number(state.margin_y) * 0.35);
@@ -590,15 +614,18 @@
             previewWidget.style.setProperty('--accent-color', state.accent_color);
             previewWidget.style.setProperty('--text-color', state.text_color);
             previewWidget.style.setProperty('--bg-rgba', hexToRgba(state.bg_color, alpha.toFixed(2)));
-            previewWidget.style.setProperty('--accent-bg-rgba', hexToRgba(state.accent_color, (accentAlpha * 0.28).toFixed(2)));
+            previewWidget.style.setProperty('--accent-bg-rgba', hexToRgba(state.accent_color, accentBgAlpha.toFixed(2)));
             previewWidget.style.setProperty('--font-size', `${scaledFont}px`);
             previewWidget.style.setProperty('--margin-x', `${scaledMarginX}px`);
             previewWidget.style.setProperty('--margin-y', `${scaledMarginY}px`);
 
             const items = SAMPLE_WAITING.slice(0, Math.max(1, Math.min(10, Number(state.max_items))));
+            if (previewCount) {
+                previewCount.textContent = `QUEUE ${pad2(items.length)}`;
+            }
             previewWaiting.innerHTML = items.map((item, idx) => (
                 `<div class="pv-queue-item">` +
-                `<span class="pv-q-idx">${idx + 1}</span>` +
+                `<span class="pv-q-idx">${pad2(idx + 1)}</span>` +
                 `<div class="pv-q-body">` +
                 `<div class="pv-q-title">${item.title}</div>` +
                 `<div class="pv-q-req">${item.requester}</div>` +

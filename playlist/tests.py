@@ -1080,6 +1080,33 @@ class PlaylistAppTests(TestCase):
         self.assertContains(overlay_resp, 'pos-bottom-right')
         self.assertContains(overlay_resp, '#f472b6')
         self.assertContains(overlay_resp, 'is-transparent-bg')
+        self.assertContains(overlay_resp, 'overlay-panel')
+        self.assertContains(overlay_resp, 'backdrop-filter: blur(8px)')
+        self.assertContains(overlay_resp, 'tabular-nums')
+        self.assertContains(overlay_resp, 'NOW PLAYING')
+        self.assertContains(overlay_resp, 'UP NEXT')
+        self.assertContains(overlay_resp, 'QUEUE')
+
+        # Verify top-left / 70% opacity renders without transparent-bg class
+        self.client.post(
+            save_url,
+            data=json.dumps({'position': 'top-left', 'bg_opacity': 70}),
+            content_type='application/json',
+        )
+        tl_resp = self.client.get(reverse('playlist:request_overlay'))
+        self.assertEqual(tl_resp.status_code, 200)
+        self.assertContains(tl_resp, 'id="overlay-root"')
+        self.assertContains(tl_resp, 'class="overlay-wrap pos-top-left"')
+
+        # Verify top-right / 0% opacity renders with pos-top-right and is-transparent-bg
+        self.client.post(
+            save_url,
+            data=json.dumps({'position': 'top-right', 'bg_opacity': 0}),
+            content_type='application/json',
+        )
+        tr_resp = self.client.get(reverse('playlist:request_overlay'))
+        self.assertEqual(tr_resp.status_code, 200)
+        self.assertContains(tr_resp, 'class="overlay-wrap pos-top-right is-transparent-bg"')
 
     def test_site_setting_superuser_only_and_context(self):
         save_url = reverse('playlist:api_site_settings')
