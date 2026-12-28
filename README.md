@@ -367,6 +367,15 @@ $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY=(python -c "from django.core.m
 python manage.py test playlist -v 2
 ```
 
+#### 최근 자동화 테스트 검증 결과 (`python manage.py test playlist -v 2`)
+
+| 항목 | 결과 |
+| --- | --- |
+| 실행 환경 | Django 5.2.20, 인메모리 SQLite 테스트 DB (`System check identified no issues`) |
+| 결과 요약 | 총 **27개** — **통과(OK) 27** / 실패(FAIL) 0 / 오류(ERROR) 0 / 스킵(SKIP) 0 |
+| 소요 시간 | `9.882s` (`Ran 27 tests in 9.882s`, exit code `0`) |
+| 외부 API 처리 | **실제 외부 호출 없음 (전부 Mock 처리)** — Gemini(`google.genai.Client`, `scan_song_sheet`)와 치지직(`urllib.request.urlopen`) 모두 `unittest.mock.patch`로 격리 |
+
 [tests.py](playlist/tests.py)는 다음 27개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
