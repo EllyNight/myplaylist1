@@ -10,8 +10,8 @@
 </div>
 
 <section class="glass-card form-card">
-    <div class="section-header" style="margin-bottom: 22px;">
-        <h1 class="section-title" style="font-size: 1.4rem;">{{ page_title }}</h1>
+    <div class="section-header">
+        <h1 class="section-title">{{ page_title }}</h1>
     </div>
 
     <form method="post" enctype="multipart/form-data">
@@ -114,11 +114,6 @@
                             multiple
                             accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
                         >
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--text-secondary);">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="17 8 12 3 7 8"/>
-                            <line x1="12" y1="3" x2="12" y2="15"/>
-                        </svg>
                         <div class="dropzone-title">여기에 악보(PDF/이미지)를 드래그 앤 드롭하거나 클릭하세요</div>
                         <p class="dropzone-sub">지원 형식: {{ allowed_extensions }} &middot; 저장 시 곡 정보와 함께 업로드됩니다</p>
                     </div>

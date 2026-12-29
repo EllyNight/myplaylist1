@@ -13,7 +13,7 @@
 <section class="sidebar-section" aria-label="곡 탐색">
     <div class="sidebar-section-title">TRACK NAVIGATION</div>
     <div class="sidebar-meta-summary">
-        <div class="sidebar-track-num">{% if song.number %}#{{ song.number|stringformat:"03d" }}{% else %}—{% endif %}</div>
+        <div class="sidebar-track-num">{% if song.number is not None %}#{{ song.number|stringformat:"03d" }}{% else %}—{% endif %}</div>
         <div class="sidebar-track-title">{{ song.title }}</div>
         <div class="sidebar-track-artist">{{ song.artist }}</div>
     </div>
@@ -45,7 +45,7 @@
             <div class="detail-hero-top">
                 <div class="detail-title-wrap">
                     <div class="detail-kicker">
-                        {% if song.number %}
+                        {% if song.number is not None %}
                         <span class="detail-number-pill">#{{ song.number|stringformat:"03d" }}</span>
                         {% endif %}
                         {% for code, label in song.category_badges %}
