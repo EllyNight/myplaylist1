@@ -2018,12 +2018,17 @@ class PlaylistAppTests(TestCase):
         search_url = reverse('playlist:api_songs_search')
         add_url = reverse('playlist:api_requests_add')
 
-        # Main playlist placeholder & number search
+        # Main playlist placeholder, cache buster & number search
         r_home = self.client.get(list_url)
         self.assertContains(r_home, 'placeholder="제목, 아티스트, 번호(#12) 검색"')
+        self.assertContains(r_home, 'style.css?v=')
+        self.assertContains(r_home, 'app.js?v=')
 
         self.assertEqual(list(self.client.get(list_url, {'q': '12'}).context['songs']), [song_12, song_1])
         self.assertEqual(list(self.client.get(list_url, {'q': '#12'}).context['songs']), [song_12])
+        self.assertEqual(list(self.client.get(list_url, {'q': '# 12'}).context['songs']), [song_12])
+        self.assertEqual(list(self.client.get(list_url, {'q': '12번'}).context['songs']), [song_12])
+        self.assertEqual(list(self.client.get(list_url, {'q': '#12번'}).context['songs']), [song_12])
         self.assertEqual(list(self.client.get(list_url, {'q': '#012'}).context['songs']), [song_12])
         self.assertEqual(list(self.client.get(list_url, {'q': '012'}).context['songs']), [song_12])
         self.assertEqual(list(self.client.get(list_url, {'q': '0'}).context['songs']), [song_0])
@@ -2056,6 +2061,9 @@ class PlaylistAppTests(TestCase):
 
         for q_val, expected_ids in (
             ('#12', [song_12.pk]),
+            ('# 12', [song_12.pk]),
+            ('12번', [song_12.pk]),
+            ('#12번', [song_12.pk]),
             ('#012', [song_12.pk]),
             ('0', [song_0.pk]),
             ('#000', [song_0.pk]),
@@ -2606,6 +2614,12 @@ for (const [shortcut, param, field, value] of [
     p.input('#008');
     assert.deepEqual(p.visible(), [first, second]);
     assert.equal(p.url(), '/?q=%23008');
+    p.input('# 8');
+    assert.deepEqual(p.visible(), [first, second]);
+    p.input('8번');
+    assert.deepEqual(p.visible(), [first, second]);
+    p.input('#8번');
+    assert.deepEqual(p.visible(), [first, second]);
     p.input('0');
     assert.deepEqual(p.visible(), [zero]);
     assert.equal(p.url(), '/?q=0');

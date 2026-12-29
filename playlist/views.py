@@ -273,7 +273,7 @@ def _serialize_song_request(req):
     }
 
 
-_SONG_NUMBER_QUERY_RE = re.compile(r'^#?([0-9]+)$')
+_SONG_NUMBER_QUERY_RE = re.compile(r'^#?\s*([0-9]+)\s*번?$')
 
 
 def _parse_song_number_query(query):

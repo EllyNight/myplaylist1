@@ -173,7 +173,7 @@
         };
         const isServerFiltered = init.serverFiltered === '1';
         const initialServerQ = isServerFiltered ? state.q.toLowerCase() : '';
-        const SONG_NUMBER_QUERY_RE = /^#?([0-9]+)$/;
+        const SONG_NUMBER_QUERY_RE = /^#?\s*([0-9]+)\s*번?$/;
         const MAX_PG_INT32 = 2147483647;
         function parseSongNumberQuery(raw) {
             const match = String(raw || '').trim().match(SONG_NUMBER_QUERY_RE);
