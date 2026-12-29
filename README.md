@@ -8,7 +8,7 @@
   - **하위 관리자(`is_staff=True`, `is_superuser=False`):** 곡 추가/수정/삭제, 일괄 편집, 악보 업로드/수정/삭제, AI 악보 스캔, 악보 열람 (신청곡 관리 및 사이트/오버레이 설정 불가)
   - **악보 열람 일반 사용자(`UserProfile.is_sheet_approved=True`):** 인라인 PDF.js·이미지 악보 뷰어, 확대 라이트박스, 연주 모드 및 보호 파일 스트리밍(`/sheets/<id>/file/`) 열람만 가능 (곡/악보 편집 불가)
   - **미승인 사용자 / 비로그인 방문자:** UI·HTML 소스에서 악보 흔적을 완전히 제거하고, 파일 URL 직접 접근 시 `404`로 은닉합니다. (공개 열람·검색·필터·방송 중 신청·OBS 오버레이·테마 전환은 모두 가능)
-- **배포 호환:** PythonAnywhere 무료 호스팅(`<your-username>.pythonanywhere.com`) 배포 설정이 완료되어 있습니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
+- **배포 호환:** **AWS EC2 (Docker Compose + PostgreSQL 16 + Caddy 자동 HTTPS)** 및 **PythonAnywhere 무료 호스팅 (WSGI + SQLite)** 이중 운영 구성을 지원합니다 ([DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md) 참고).
 - **오픈소스 프로젝트:** 누구나 자유롭게 포크(Fork)·클론·커스터마이징·자체 호스팅 및 기여(Issue/PR)할 수 있는 오픈소스 소프트웨어입니다 ([11. 오픈소스 및 라이선스](#11-오픈소스-및-라이선스-open-source) 참고).
 
 > [!WARNING]
@@ -53,7 +53,7 @@ flowchart TD
     EditViews --> ORM
     StreamViews --> ORM
     SheetStream --> ORM
-    ORM --> DB[("SQLite (db.sqlite3)")]
+    ORM --> DB[("SQLite3 / PostgreSQL 16 (DATABASE_URL 분기)")]
     EditViews --> MediaFiles
 
     PublicViews --> Templates["Templates (base, song_list, song_detail, request_overlay, ...)"]
@@ -451,6 +451,33 @@ docker compose -f docker-compose.prod.yml up --build -d
 ```
 
 - **Gunicorn 동시성 설계 (`--workers 1 --threads 4 --timeout 60`):** 현재 애플리케이션은 치지직 60초 상태 캐시와 공개 신청곡 30초 IP 쿨타임(Rate Limit)에 Django 기본 `LocMemCache`(프로세스 로컬 메모리)를 사용합니다. 멀티 워커를 띄우면 워커별 캐시가 분리되어 쿨타임 우회 및 캐시 무효화 불일치가 발생하므로, 단일 워커 + 4스레드로 메모리 정합성을 보장하고 대용량 PDF 업로드·AI 스캔 지연을 고려해 타임아웃을 60초로 설정했습니다. 추후 트래픽 증가로 멀티 워커 확장이 필요해지면 공유 캐시(Redis 등)로 전환한 뒤 워커 수를 확장하면 됩니다.
+
+#### AWS EC2 운영 배포 구성 (Docker Compose + Caddy 자동 HTTPS)
+- **인프라 보안 기본값:** Ubuntu Server 24.04 LTS (`t3.small`), 암호화 `20 GiB gp3` EBS, **IMDSv2 필수(`required`, Docker 컨테이너용 `HttpPutResponseHopLimit=2`)**, 최소 권한 보안 그룹(TCP `22` 본인 IP `/32` 전용, `80`/`443` 공개, `5432`/`8000` 외부 비노출).
+- **HTTPS & 영속 볼륨:** `Caddy`가 Let's Encrypt 자동 TLS/HTTP/2 및 HTTP→HTTPS 리다이렉트를 담당하며, PostgreSQL(`postgres_data`)과 악보 파일(`media_data`)을 named volume으로 분리해 `down && up -d` 재기동 시에도 데이터가 유지됩니다. (배포 시 `/media/` 직접 접근 `404` 차단 및 비로그인 `/sheets/<id>/file/` `404` 은닉 유지)
+- **운영 재배포 명령어:**
+  ```bash
+  cd ~/myplaylist1
+  git pull origin main
+  docker compose -f docker-compose.prod.yml up -d --build
+  ```
+
+#### SQLite → PostgreSQL 16 무손실 데이터 마이그레이션 절차 (일반화)
+기존 PythonAnywhere/로컬 SQLite 운영 데이터를 EC2 PostgreSQL + `media_data` 볼륨으로 이전할 때는 아래 절차를 사용합니다.
+1. **원본 백업 추출 (SQLite 환경):**
+   ```bash
+   python manage.py dumpdata \
+     --natural-foreign --natural-primary \
+     --exclude contenttypes --exclude auth.permission --exclude sessions --exclude admin.logentry \
+     -o pa_backup_data.json
+   tar -czf pa_backup_media.tar.gz -C . media
+   ```
+2. **미디어 볼륨 복원 & 소유권 정리 (대상 EC2 `web` 컨테이너):**
+   - `media/` 접두사를 제거해 `/app/media`에 풀고(`--strip-components=1`), 비루트 실행 계정(`appuser:appgroup`) 소유권을 부여합니다. *(브라우저가 `.tar.gz`를 자동 해제해 내려받은 경우 `tar -xf`로 복원)*
+3. **PostgreSQL 적재 & 시퀀스 동기화:**
+   - `manage.py flush --no-input` → `manage.py loaddata /tmp/pa_backup_data.json` 순서로 적재한 뒤, `sqlsequencereset playlist auth` 결과를 실행해 PK 시퀀스가 `MAX(id)`와 일치하도록 동기화합니다.
+4. **무결성 확인 & 임시 파일 즉시 삭제:**
+   - 모델별 행 개수, 전체 악보 파일 존재·읽기 권한(`appuser`), `/healthz/` `200`, `/media/` 및 비로그인 `/sheets/<id>/file/` `404`를 확인하고 컨테이너 `/tmp`와 호스트의 임시 백업 파일을 즉시 삭제합니다.
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.
