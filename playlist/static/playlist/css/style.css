@@ -691,9 +691,43 @@ button, input, select, textarea {
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding-bottom: 12px;
-    margin-bottom: 12px;
+    padding-bottom: 10px;
+    margin-bottom: 8px;
     border-bottom: 1px solid var(--border);
+}
+
+.main-filter-bar {
+    border: 1px solid var(--border);
+    border-radius: var(--r-2);
+    background: var(--bg-subtle);
+    margin-bottom: 10px;
+}
+
+.filter-strip-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.filter-strip-row:last-child {
+    border-bottom: none;
+}
+
+.filter-strip-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--fg-muted);
+    min-width: 28px;
+}
+
+.filter-strip-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    margin: 0 2px;
 }
 
 .search-box {

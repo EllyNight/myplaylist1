@@ -30,46 +30,6 @@
         </button>
     </div>
 </section>
-
-<!-- Genre Filter -->
-<section class="sidebar-section" aria-label="장르별 필터">
-    <div class="sidebar-section-title">GENRE</div>
-    <div class="sidebar-chip-grid" role="tablist">
-        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'ALL' %}active{% endif %}" data-filter-genre="ALL">전체</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-KPOP {% if initial_filters.genre == 'KPOP' %}active{% endif %}" data-filter-genre="KPOP">K-POP</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-JPOP {% if initial_filters.genre == 'JPOP' %}active{% endif %}" data-filter-genre="JPOP">J-POP</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-POP {% if initial_filters.genre == 'POP' %}active{% endif %}" data-filter-genre="POP">POP</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-OTHER {% if initial_filters.genre == 'OTHER' %}active{% endif %}" data-filter-genre="OTHER">기타</button>
-        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'UNSET' %}active{% endif %}" data-filter-genre="UNSET">미분류</button>
-    </div>
-</section>
-
-<!-- Part / Category Filter -->
-<section class="sidebar-section" aria-label="연주 파트 필터">
-    <div class="sidebar-section-title">PART</div>
-    <div class="sidebar-chip-grid">
-        <button type="button" class="filter-chip active" data-filter-category="ALL">전체</button>
-        <button type="button" class="filter-chip" data-filter-category="PIANO">Piano</button>
-        <button type="button" class="filter-chip" data-filter-category="BAND">Band</button>
-        <button type="button" class="filter-chip" data-filter-category="VOCAL">Vocal</button>
-    </div>
-</section>
-
-<!-- Practice Status & Special Toggles -->
-<section class="sidebar-section" aria-label="상태 및 특수 필터">
-    <div class="sidebar-section-title">STATUS</div>
-    <div class="sidebar-chip-grid">
-        <button type="button" class="filter-chip" data-filter-status="READY">완곡 가능</button>
-        <button type="button" class="filter-chip" data-filter-status="PRACTICING">연습 중</button>
-        <button type="button" class="filter-chip" data-filter-status="PLANNED">연습 예정</button>
-    </div>
-    <div class="sidebar-toggle-stack">
-        {% if can_view_sheets %}
-        <button type="button" class="filter-chip chip-emerald" data-filter-toggle="hasSheets">악보 있음</button>
-        {% endif %}
-        <button type="button" class="filter-chip chip-amber" data-filter-toggle="setlistOnly">셋리스트만 보기</button>
-    </div>
-</section>
 {% endblock %}
 
 {% block content %}
@@ -109,6 +69,35 @@
             <button type="button" class="view-toggle-btn active" data-view-mode="list" title="테이블 리스트" aria-label="테이블 리스트">LIST</button>
             <button type="button" class="view-toggle-btn" data-view-mode="grid" title="그리드 보기" aria-label="그리드 보기">GRID</button>
         </div>
+    </div>
+</section>
+
+<section class="main-filter-bar" aria-label="곡 필터">
+    <div class="filter-strip-row">
+        <span class="filter-strip-label">장르</span>
+        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'ALL' %}active{% endif %}" data-filter-genre="ALL">전체</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-KPOP {% if initial_filters.genre == 'KPOP' %}active{% endif %}" data-filter-genre="KPOP">K-POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-JPOP {% if initial_filters.genre == 'JPOP' %}active{% endif %}" data-filter-genre="JPOP">J-POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-POP {% if initial_filters.genre == 'POP' %}active{% endif %}" data-filter-genre="POP">POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-OTHER {% if initial_filters.genre == 'OTHER' %}active{% endif %}" data-filter-genre="OTHER">기타</button>
+        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'UNSET' %}active{% endif %}" data-filter-genre="UNSET">미분류</button>
+    </div>
+    <div class="filter-strip-row">
+        <span class="filter-strip-label">파트</span>
+        <button type="button" class="filter-chip active" data-filter-category="ALL">전체</button>
+        <button type="button" class="filter-chip" data-filter-category="PIANO">Piano</button>
+        <button type="button" class="filter-chip" data-filter-category="BAND">Band</button>
+        <button type="button" class="filter-chip" data-filter-category="VOCAL">Vocal</button>
+        <span class="filter-strip-sep" aria-hidden="true"></span>
+        <span class="filter-strip-label">연습</span>
+        <button type="button" class="filter-chip" data-filter-status="READY">완곡 가능</button>
+        <button type="button" class="filter-chip" data-filter-status="PRACTICING">연습 중</button>
+        <button type="button" class="filter-chip" data-filter-status="PLANNED">연습 예정</button>
+        <span class="filter-strip-sep" aria-hidden="true"></span>
+        {% if can_view_sheets %}
+        <button type="button" class="filter-chip chip-emerald" data-filter-toggle="hasSheets">악보 있음</button>
+        {% endif %}
+        <button type="button" class="filter-chip chip-amber" data-filter-toggle="setlistOnly">셋리스트만 보기</button>
     </div>
 </section>
 
