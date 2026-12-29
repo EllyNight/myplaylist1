@@ -120,13 +120,12 @@
 
 <!-- Desktop High-Density Table Header -->
 <div class="song-table-header {% if can_edit_playlist %}is-admin-mode{% endif %} {% if is_live %}is-live-mode{% endif %}" aria-hidden="true">
-    {% if can_edit_playlist %}<span class="th-check">선택</span>{% endif %}
+    {% if can_edit_playlist %}<span class="th-check"></span>{% endif %}
     <span class="th-star">SET</span>
     <span class="th-num">NO.</span>
-    <span class="th-title">곡 제목 · 아티스트 (파트 · 악보)</span>
+    <span class="th-title">제목 / 아티스트</span>
+    <span class="th-badges">파트 / 장르 / 상태</span>
     <span class="th-meta">키 · BPM</span>
-    <span class="th-genre">장르</span>
-    <span class="th-status">상태</span>
     {% if is_live %}<span class="th-req">신청</span>{% endif %}
     {% if can_edit_playlist %}<span class="th-edit">편집</span>{% endif %}
 </div>
@@ -214,18 +213,16 @@
 
         <div class="song-row-bottom">
             <div class="song-badges">
-                <span class="song-parts">
-                    <span class="song-cat-badges" data-badge-category-group>
-                        {% for code, label in song.category_badges %}
-                        <span class="badge badge-cat-{{ code }}">{{ label }}</span>
-                        {% endfor %}
-                    </span>
-                    {% if can_view_sheets and song.sheet_count > 0 %}
-                    <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">악보 {{ song.sheet_count }}</span>
-                    {% endif %}
+                <span class="song-cat-badges" data-badge-category-group>
+                    {% for code, label in song.category_badges %}
+                    <span class="badge badge-cat-{{ code }}">{{ label }}</span>
+                    {% endfor %}
                 </span>
                 <span class="badge {% if song.genre %}badge-genre-{{ song.genre }}{% else %}badge-genre-empty{% endif %}" data-badge-genre>{% if song.genre %}{{ song.get_genre_display }}{% endif %}</span>
                 <span class="badge badge-status-{{ song.status }}" data-badge-status>{{ song.get_status_display }}</span>
+                {% if can_view_sheets and song.sheet_count > 0 %}
+                <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">악보 {{ song.sheet_count }}</span>
+                {% endif %}
             </div>
 
             <div class="song-extra-meta" data-song-extra-meta>

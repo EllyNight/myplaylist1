@@ -3,12 +3,12 @@
 {% block title %}곡 삭제 확인 — {{ song.title }} | {{ site_name }}{% endblock %}
 
 {% block content %}
-<section class="glass-card form-card">
-    <h1 class="section-title">곡 삭제 확인</h1>
-    <p class="delete-summary">
+<section class="glass-card form-card" style="max-width: 560px;">
+    <h1 class="section-title" style="margin-bottom: 10px; color: var(--accent);">곡 삭제 확인</h1>
+    <p style="color: var(--fg-muted); margin-bottom: 20px;">
         <strong>"{{ song.title }}" ({{ song.artist }})</strong> 곡과 연결된 모든 악보({{ song.sheets.count }}개)를 영구적으로 삭제하시겠습니까?
     </p>
-    <form method="post" class="form-footer">
+    <form method="post" style="display: flex; justify-content: flex-end; gap: 10px;">
         {% csrf_token %}
         <a href="{% url 'playlist:song_detail' song.pk %}" class="btn btn-secondary">취소</a>
         <button type="submit" class="btn btn-danger">삭제 확인</button>

@@ -87,7 +87,11 @@
             text-transform: uppercase;
             color: var(--text-color);
             opacity: 0.88;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        }
+        .overlay-heading svg {
+            flex-shrink: 0;
+            opacity: 0.82;
         }
         .overlay-count-badge {
             font-family: 'Inter', 'Pretendard Variable', sans-serif;
@@ -101,7 +105,7 @@
             background: transparent;
             color: var(--accent-color);
             white-space: nowrap;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         #overlay-playing {
             width: 100%;
@@ -109,8 +113,8 @@
         .now-playing {
             padding: 0.75em 0.85em;
             background: var(--accent-bg-rgba);
-            border-left: 1px solid var(--accent-color);
-            border-bottom: 1px solid rgba(248, 248, 246, 0.10);
+            border-left: 3px solid var(--accent-color);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.10);
             text-align: left;
         }
         .np-label-row {
@@ -133,7 +137,7 @@
             letter-spacing: 0.09em;
             text-transform: uppercase;
             color: var(--accent-color);
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .np-title {
             font-size: 1em;
@@ -143,7 +147,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .np-meta {
             margin-top: 0.2em;
@@ -154,7 +158,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .queue-section {
             width: 100%;
@@ -168,7 +172,7 @@
             color: var(--text-color);
             opacity: 0.56;
             padding: 0.5em 0.85em 0.22em;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .queue-list {
             width: 100%;
@@ -181,7 +185,7 @@
             gap: 0.65em;
             padding: 0.52em 0.85em;
             min-width: 0;
-            border-bottom: 1px solid rgba(248, 248, 246, 0.08);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         }
         .queue-item:last-child {
             border-bottom: none;
@@ -195,7 +199,7 @@
             color: var(--accent-color);
             min-width: 1.55em;
             flex-shrink: 0;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .q-body {
             min-width: 0;
@@ -209,7 +213,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .q-req {
             margin-top: 0.08em;
@@ -220,7 +224,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .empty-hint {
             padding: 0.75em 0.85em;
@@ -228,7 +232,7 @@
             font-weight: 500;
             color: var(--text-color);
             opacity: 0.72;
-            text-shadow: 0 1px 2px rgba(17, 17, 17, 0.35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
 
         /* Right-Alignment Mirroring */
@@ -245,7 +249,7 @@
         .overlay-wrap.pos-top-right .now-playing,
         .overlay-wrap.pos-bottom-right .now-playing {
             border-left: none;
-            border-right: 1px solid var(--accent-color);
+            border-right: 3px solid var(--accent-color);
             text-align: right;
         }
         .overlay-wrap.pos-top-right .q-idx,
@@ -271,7 +275,7 @@
         }
         .overlay-wrap.is-transparent-bg .overlay-count-badge {
             background: transparent;
-            border-color: rgba(248, 248, 246, 0.24);
+            border-color: rgba(255, 255, 255, 0.24);
         }
         .overlay-wrap.is-transparent-bg .now-playing {
             background: transparent;
@@ -301,7 +305,7 @@
         .overlay-wrap.is-transparent-bg .q-title,
         .overlay-wrap.is-transparent-bg .q-req,
         .overlay-wrap.is-transparent-bg .empty-hint {
-            text-shadow: 0 1px 4px rgba(17, 17, 17, 0.88), 0 0 2px rgba(17, 17, 17, 0.92);
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.88), 0 0 2px rgba(0, 0, 0, 0.92);
         }
     </style>
 </head>
@@ -311,6 +315,14 @@
         <div class="overlay-panel">
             <div class="overlay-header">
                 <div class="overlay-heading">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="8" y1="6" x2="21" y2="6"/>
+                        <line x1="8" y1="12" x2="21" y2="12"/>
+                        <line x1="8" y1="18" x2="21" y2="18"/>
+                        <line x1="3" y1="6" x2="3.01" y2="6"/>
+                        <line x1="3" y1="12" x2="3.01" y2="12"/>
+                        <line x1="3" y1="18" x2="3.01" y2="18"/>
+                    </svg>
                     <span>REQUEST QUEUE</span>
                 </div>
                 <span class="overlay-count-badge" id="overlay-queue-count">QUEUE 00</span>
@@ -335,9 +347,9 @@
         let currentMaxItems = 5;
 
         function hexToRgba(hex, alpha) {
-            const clean = String(hex || '#111111').replace('#', '');
+            const clean = String(hex || '#0f172a').replace('#', '');
             if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
-                return `rgba(17, 17, 17, ${alpha})`;
+                return `rgba(15, 23, 42, ${alpha})`;
             }
             const r = parseInt(clean.slice(0, 2), 16);
             const g = parseInt(clean.slice(2, 4), 16);
