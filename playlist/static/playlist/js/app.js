@@ -2211,42 +2211,52 @@
     /* ----------------------------------------------------------------------
        9. Dark / Light Theme Toggle (persisted in localStorage 'pb_theme')
        ---------------------------------------------------------------------- */
-    const SUN_ICON_SVG =
-        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<circle cx="12" cy="12" r="4"/>' +
-        '<line x1="12" y1="2" x2="12" y2="4"/>' +
-        '<line x1="12" y1="20" x2="12" y2="22"/>' +
-        '<line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/>' +
-        '<line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/>' +
-        '<line x1="2" y1="12" x2="4" y2="12"/>' +
-        '<line x1="20" y1="12" x2="22" y2="12"/>' +
-        '<line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/>' +
-        '<line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>' +
-        '</svg>';
-    const MOON_ICON_SVG =
-        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>' +
-        '</svg>';
-
     const themeToggleBtn = document.getElementById('theme-toggle-btn');
     function syncThemeButton() {
         if (!themeToggleBtn) return;
-        const current = document.documentElement.getAttribute('data-theme') || 'dark';
-        const isLight = current === 'light';
-        themeToggleBtn.innerHTML = isLight ? MOON_ICON_SVG : SUN_ICON_SVG;
-        themeToggleBtn.title = isLight ? '다크 모드로 전환' : '라이트 모드로 전환';
-        themeToggleBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+        const current = document.documentElement.getAttribute('data-theme') || 'light';
+        const isDark = current === 'dark';
+        themeToggleBtn.textContent = isDark ? 'LIGHT MODE' : 'DARK MODE';
+        themeToggleBtn.title = isDark ? '라이트 모드로 전환' : '다크 모드로 전환';
+        themeToggleBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
     }
     if (themeToggleBtn) {
         syncThemeButton();
         themeToggleBtn.addEventListener('click', () => {
-            const current = document.documentElement.getAttribute('data-theme') || 'dark';
-            const next = current === 'light' ? 'dark' : 'light';
+            const current = document.documentElement.getAttribute('data-theme') || 'light';
+            const next = current === 'dark' ? 'light' : 'dark';
             document.documentElement.setAttribute('data-theme', next);
             try {
                 localStorage.setItem('pb_theme', next);
             } catch (e) {}
             syncThemeButton();
+        });
+    }
+
+    /* Mobile / Tablet Sidebar Drawer (< 1024px) */
+    const appSidebar = document.getElementById('app-sidebar');
+    const mobileSidebarToggle = document.getElementById('mobile-sidebar-toggle');
+    const mobileSidebarClose = document.getElementById('mobile-sidebar-close');
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+    if (appSidebar && mobileSidebarToggle) {
+        function setSidebarOpen(open) {
+            appSidebar.classList.toggle('is-open', open);
+            if (sidebarBackdrop) sidebarBackdrop.classList.toggle('open', open);
+            mobileSidebarToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        mobileSidebarToggle.addEventListener('click', () => {
+            setSidebarOpen(!appSidebar.classList.contains('is-open'));
+        });
+        if (mobileSidebarClose) {
+            mobileSidebarClose.addEventListener('click', () => setSidebarOpen(false));
+        }
+        if (sidebarBackdrop) {
+            sidebarBackdrop.addEventListener('click', () => setSidebarOpen(false));
+        }
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && appSidebar.classList.contains('is-open')) {
+                setSidebarOpen(false);
+            }
         });
     }
 

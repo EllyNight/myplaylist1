@@ -2,6 +2,76 @@
 
 {% block title %}{{ site_name }} — 연주 아카이브{% endblock %}
 
+{% block sidebar_extra %}
+<!-- Summary Stats in Sidebar -->
+<section class="sidebar-section" aria-label="플레이리스트 요약 통계">
+    <div class="sidebar-section-title">SUMMARY</div>
+    <div class="stats-grid {% if not can_view_sheets %}stats-grid-3{% endif %}">
+        <button type="button" class="stat-card stat-total" data-stat-shortcut="all" title="전체 곡 보기">
+            <span class="stat-label">전체 곡 수</span>
+            <span class="stat-value" id="stat-total-count">{{ stats.total }}</span>
+        </button>
+
+        {% if can_view_sheets %}
+        <button type="button" class="stat-card stat-sheets" data-stat-shortcut="sheets" title="악보 보유 곡만 보기">
+            <span class="stat-label">악보 보유 곡</span>
+            <span class="stat-value" id="stat-sheets-count">{{ stats.with_sheets }}</span>
+        </button>
+        {% endif %}
+
+        <button type="button" class="stat-card stat-ready" data-stat-shortcut="ready" title="완곡 가능 곡만 보기">
+            <span class="stat-label">완곡 가능</span>
+            <span class="stat-value" id="stat-ready-count">{{ stats.ready }}</span>
+        </button>
+
+        <button type="button" class="stat-card stat-setlist" data-stat-shortcut="setlist" title="셋리스트 선정 곡만 보기">
+            <span class="stat-label">셋리스트 선정</span>
+            <span class="stat-value" id="stat-setlist-count">{{ stats.setlist }}</span>
+        </button>
+    </div>
+</section>
+
+<!-- Genre Filter -->
+<section class="sidebar-section" aria-label="장르별 필터">
+    <div class="sidebar-section-title">GENRE</div>
+    <div class="sidebar-chip-grid" role="tablist">
+        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'ALL' %}active{% endif %}" data-filter-genre="ALL">전체</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-KPOP {% if initial_filters.genre == 'KPOP' %}active{% endif %}" data-filter-genre="KPOP">K-POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-JPOP {% if initial_filters.genre == 'JPOP' %}active{% endif %}" data-filter-genre="JPOP">J-POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-POP {% if initial_filters.genre == 'POP' %}active{% endif %}" data-filter-genre="POP">POP</button>
+        <button type="button" class="filter-chip chip-genre chip-genre-OTHER {% if initial_filters.genre == 'OTHER' %}active{% endif %}" data-filter-genre="OTHER">기타</button>
+        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'UNSET' %}active{% endif %}" data-filter-genre="UNSET">미분류</button>
+    </div>
+</section>
+
+<!-- Part / Category Filter -->
+<section class="sidebar-section" aria-label="연주 파트 필터">
+    <div class="sidebar-section-title">PART</div>
+    <div class="sidebar-chip-grid">
+        <button type="button" class="filter-chip active" data-filter-category="ALL">전체</button>
+        <button type="button" class="filter-chip" data-filter-category="PIANO">Piano</button>
+        <button type="button" class="filter-chip" data-filter-category="BAND">Band</button>
+        <button type="button" class="filter-chip" data-filter-category="VOCAL">Vocal</button>
+    </div>
+</section>
+
+<!-- Practice Status & Special Toggles -->
+<section class="sidebar-section" aria-label="상태 및 특수 필터">
+    <div class="sidebar-section-title">STATUS</div>
+    <div class="sidebar-chip-grid">
+        <button type="button" class="filter-chip" data-filter-status="READY">완곡 가능</button>
+        <button type="button" class="filter-chip" data-filter-status="PRACTICING">연습 중</button>
+        <button type="button" class="filter-chip" data-filter-status="PLANNED">연습 예정</button>
+    </div>
+    <div class="sidebar-toggle-stack">
+        {% if can_view_sheets %}
+        <button type="button" class="filter-chip chip-emerald" data-filter-toggle="hasSheets">악보 있음</button>
+        {% endif %}
+        <button type="button" class="filter-chip chip-amber" data-filter-toggle="setlistOnly">셋리스트만 보기</button>
+    </div>
+</section>
+{% endblock %}
+
 {% block content %}
 {% if is_live %}
 <div id="live-status-banner" class="live-banner" role="status" aria-live="polite">
@@ -11,184 +81,67 @@
 </div>
 {% endif %}
 
-<!-- Top Summary Stats Bar -->
-<section class="stats-grid {% if not can_view_sheets %}stats-grid-3{% endif %}" aria-label="플레이리스트 요약 통계">
-    <button type="button" class="stat-card stat-total" data-stat-shortcut="all" title="전체 곡 보기">
-        <div>
-            <div class="stat-label">전체 곡 수</div>
-            <div class="stat-value" id="stat-total-count">{{ stats.total }}</div>
-        </div>
-        <div class="stat-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 18V5l12-2v13"/>
-                <circle cx="6" cy="18" r="3"/>
-                <circle cx="18" cy="16" r="3"/>
-            </svg>
-        </div>
-    </button>
+<!-- High-Density Workspace Header & Search Bar -->
+<section class="workspace-toolbar" aria-label="검색 및 정렬">
+    <div class="search-box">
+        <input
+            type="search"
+            id="playlist-search"
+            class="search-input"
+            placeholder="곡 제목 또는 아티스트 실시간 검색..."
+            value="{{ initial_filters.q }}"
+            autocomplete="off"
+        >
+        <button type="button" id="search-clear-btn" class="search-clear" aria-label="검색어 지우기">&times;</button>
+    </div>
 
-    {% if can_view_sheets %}
-    <button type="button" class="stat-card stat-sheets" data-stat-shortcut="sheets" title="악보 보유 곡만 보기">
-        <div>
-            <div class="stat-label">악보 보유 곡</div>
-            <div class="stat-value" id="stat-sheets-count">{{ stats.with_sheets }}</div>
-        </div>
-        <div class="stat-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-                <line x1="8" y1="13" x2="16" y2="13"/>
-                <line x1="8" y1="17" x2="13" y2="17"/>
-            </svg>
-        </div>
-    </button>
-    {% endif %}
+    <div class="toolbar-controls">
+        <span class="results-meta">총 <strong id="visible-count">{{ songs|length }}</strong> / {{ stats.total }}곡</span>
 
-    <button type="button" class="stat-card stat-ready" data-stat-shortcut="ready" title="완곡 가능 곡만 보기">
-        <div>
-            <div class="stat-label">완곡 가능</div>
-            <div class="stat-value" id="stat-ready-count">{{ stats.ready }}</div>
-        </div>
-        <div class="stat-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-                <polyline points="22 4 12 14.01 9 11.01"/>
-            </svg>
-        </div>
-    </button>
+        <select id="playlist-sort" class="sort-select" aria-label="정렬 기준">
+            <option value="number">번호순</option>
+            <option value="title">제목순</option>
+            <option value="artist">아티스트순</option>
+            <option value="updated">최근 수정순</option>
+        </select>
 
-    <button type="button" class="stat-card stat-setlist" data-stat-shortcut="setlist" title="셋리스트 선정 곡만 보기">
-        <div>
-            <div class="stat-label">셋리스트 선정</div>
-            <div class="stat-value" id="stat-setlist-count">{{ stats.setlist }}</div>
+        <div class="view-toggle" role="group" aria-label="보기 방식 전환">
+            <button type="button" class="view-toggle-btn active" data-view-mode="list" title="테이블 리스트" aria-label="테이블 리스트">LIST</button>
+            <button type="button" class="view-toggle-btn" data-view-mode="grid" title="그리드 보기" aria-label="그리드 보기">GRID</button>
         </div>
-        <div class="stat-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-            </svg>
-        </div>
-    </button>
+    </div>
 </section>
 
-<!-- Search, Filters, Sort & View Toggle Toolbar -->
-<section class="glass-card toolbar-panel" aria-label="검색 및 필터">
-    <div class="toolbar-top">
-        <div class="search-box">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="8"/>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-            </svg>
-            <input
-                type="search"
-                id="playlist-search"
-                class="search-input"
-                placeholder="곡 제목 또는 아티스트 실시간 검색..."
-                value="{{ initial_filters.q }}"
-                autocomplete="off"
-            >
-            <button type="button" id="search-clear-btn" class="search-clear" aria-label="검색어 지우기">&times;</button>
-        </div>
-
-        <div class="toolbar-controls">
-            <select id="playlist-sort" class="sort-select" aria-label="정렬 기준">
-                <option value="number">번호순</option>
-                <option value="title">제목순</option>
-                <option value="artist">아티스트순</option>
-                <option value="updated">최근 수정순</option>
-            </select>
-
-            <div class="view-toggle" role="group" aria-label="보기 방식 전환">
-                <button type="button" class="view-toggle-btn active" data-view-mode="list" title="리스트형 보기" aria-label="리스트형 보기">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="8" y1="6" x2="21" y2="6"/>
-                        <line x1="8" y1="12" x2="21" y2="12"/>
-                        <line x1="8" y1="18" x2="21" y2="18"/>
-                        <circle cx="4" cy="6" r="1" fill="currentColor"/>
-                        <circle cx="4" cy="12" r="1" fill="currentColor"/>
-                        <circle cx="4" cy="18" r="1" fill="currentColor"/>
-                    </svg>
-                </button>
-                <button type="button" class="view-toggle-btn" data-view-mode="grid" title="카드형 보기" aria-label="카드형 보기">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="3" width="7" height="7" rx="1"/>
-                        <rect x="14" y="3" width="7" height="7" rx="1"/>
-                        <rect x="3" y="14" width="7" height="7" rx="1"/>
-                        <rect x="14" y="14" width="7" height="7" rx="1"/>
-                    </svg>
-                </button>
-            </div>
+{% if can_edit_playlist %}
+<div class="bulk-select-bar" id="bulk-select-bar">
+    <div class="bulk-select-left">
+        <label class="bulk-select-all-label" for="select-all-visible">
+            <input type="checkbox" id="select-all-visible" class="bulk-checkbox">
+            <span>현재 필터링된 곡 전체 선택 / 해제</span>
+        </label>
+        <div class="bulk-select-actions">
+            <button type="button" id="bulk-select-all-top-btn" class="btn btn-secondary btn-sm">전체 선택</button>
+            <button type="button" id="bulk-invert-btn" class="btn btn-ghost btn-sm">선택 반전</button>
+            <button type="button" id="bulk-clear-top-btn" class="btn btn-ghost btn-sm">선택 해제</button>
         </div>
     </div>
+    <span class="bulk-select-hint" id="select-bar-status">체크 후 하단 바에서 일괄 변경</span>
+</div>
+{% endif %}
 
-    <div class="genre-filter-row" role="tablist" aria-label="장르별 필터">
-        <span class="genre-filter-label">장르</span>
-        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'ALL' %}active{% endif %}" data-filter-genre="ALL">전체</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-KPOP {% if initial_filters.genre == 'KPOP' %}active{% endif %}" data-filter-genre="KPOP">K-POP</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-JPOP {% if initial_filters.genre == 'JPOP' %}active{% endif %}" data-filter-genre="JPOP">J-POP</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-POP {% if initial_filters.genre == 'POP' %}active{% endif %}" data-filter-genre="POP">POP</button>
-        <button type="button" class="filter-chip chip-genre chip-genre-OTHER {% if initial_filters.genre == 'OTHER' %}active{% endif %}" data-filter-genre="OTHER">기타</button>
-        <button type="button" class="filter-chip chip-genre {% if initial_filters.genre == 'UNSET' %}active{% endif %}" data-filter-genre="UNSET">미분류</button>
-    </div>
+<!-- Desktop High-Density Table Header -->
+<div class="song-table-header {% if can_edit_playlist %}is-admin-mode{% endif %} {% if is_live %}is-live-mode{% endif %}" aria-hidden="true">
+    {% if can_edit_playlist %}<span class="th-check"></span>{% endif %}
+    <span class="th-star">SET</span>
+    <span class="th-num">NO.</span>
+    <span class="th-title">제목 / 아티스트</span>
+    <span class="th-badges">파트 / 장르 / 상태</span>
+    <span class="th-meta">키 · BPM</span>
+    {% if is_live %}<span class="th-req">신청</span>{% endif %}
+    {% if can_edit_playlist %}<span class="th-edit">편집</span>{% endif %}
+</div>
 
-    <div class="filter-row">
-        <div class="chip-groups">
-            <!-- Category chips -->
-            <button type="button" class="filter-chip active" data-filter-category="ALL">전체</button>
-            <button type="button" class="filter-chip" data-filter-category="PIANO">Piano</button>
-            <button type="button" class="filter-chip" data-filter-category="BAND">Band</button>
-            <button type="button" class="filter-chip" data-filter-category="VOCAL">Vocal</button>
-
-            <span class="chip-divider" aria-hidden="true"></span>
-
-            <!-- Special toggle chips -->
-            {% if can_view_sheets %}
-            <button type="button" class="filter-chip chip-emerald" data-filter-toggle="hasSheets">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                    <polyline points="14 2 14 8 20 8"/>
-                </svg>
-                악보 있음
-            </button>
-            {% endif %}
-            <button type="button" class="filter-chip chip-amber" data-filter-toggle="setlistOnly">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-                </svg>
-                셋리스트만 보기
-            </button>
-
-            <span class="chip-divider" aria-hidden="true"></span>
-
-            <!-- Practice Status chips -->
-            <button type="button" class="filter-chip" data-filter-status="READY">완곡 가능</button>
-            <button type="button" class="filter-chip" data-filter-status="PRACTICING">연습 중</button>
-            <button type="button" class="filter-chip" data-filter-status="PLANNED">연습 예정</button>
-        </div>
-
-        <div class="results-meta">
-            <span>총 <strong id="visible-count">{{ songs|length }}</strong> / {{ stats.total }}곡</span>
-        </div>
-    </div>
-
-    {% if can_edit_playlist %}
-    <div class="bulk-select-bar" id="bulk-select-bar">
-        <div class="bulk-select-left">
-            <label class="bulk-select-all-label" for="select-all-visible">
-                <input type="checkbox" id="select-all-visible" class="bulk-checkbox">
-                <span>현재 필터링된 곡 전체 선택 / 해제</span>
-            </label>
-            <div class="bulk-select-actions">
-                <button type="button" id="bulk-select-all-top-btn" class="btn btn-secondary btn-sm">전체 선택</button>
-                <button type="button" id="bulk-invert-btn" class="btn btn-ghost btn-sm">선택 반전</button>
-                <button type="button" id="bulk-clear-top-btn" class="btn btn-ghost btn-sm">선택 해제</button>
-            </div>
-        </div>
-        <span class="bulk-select-hint" id="select-bar-status">여러 곡을 체크해 상태·카테고리·장르·셋리스트를 일괄 변경할 수 있습니다.</span>
-    </div>
-    {% endif %}
-</section>
-
-<!-- Song List / Card Grid Container -->
+<!-- Song Table Rows / Grid Container -->
 <section
     id="songs-container"
     class="songs-container view-list {% if can_edit_playlist %}is-admin-mode{% endif %} {% if is_live %}is-live-mode{% endif %}"
@@ -238,14 +191,14 @@
                     aria-pressed="{% if song.is_setlist %}true{% else %}false{% endif %}"
                     title="{% if song.is_setlist %}셋리스트에서 제거{% else %}셋리스트에 추가{% endif %}"
                 >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
                     </svg>
                 </button>
                 {% else %}
                     {% if song.is_setlist %}
                     <span class="star-readonly active" title="셋리스트 선정 곡" aria-label="셋리스트 선정 곡">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
                         </svg>
                     </span>
@@ -265,12 +218,7 @@
             </a>
 
             {% if can_edit_playlist %}
-            <a href="{% url 'playlist:song_edit' song.pk %}" class="song-edit-link" title="곡 수정" aria-label="{{ song.title }} 수정">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                </svg>
-            </a>
+            <a href="{% url 'playlist:song_edit' song.pk %}" class="song-edit-link" title="곡 수정" aria-label="{{ song.title }} 수정">편집</a>
             {% endif %}
         </div>
 
@@ -284,13 +232,7 @@
                 <span class="badge {% if song.genre %}badge-genre-{{ song.genre }}{% else %}badge-genre-empty{% endif %}" data-badge-genre>{% if song.genre %}{{ song.get_genre_display }}{% endif %}</span>
                 <span class="badge badge-status-{{ song.status }}" data-badge-status>{{ song.get_status_display }}</span>
                 {% if can_view_sheets and song.sheet_count > 0 %}
-                <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                    </svg>
-                    악보 {{ song.sheet_count }}
-                </span>
+                <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">악보 {{ song.sheet_count }}</span>
                 {% endif %}
             </div>
 
@@ -311,14 +253,7 @@
                 data-song-id="{{ song.pk }}"
                 data-song-title="{{ song.title }}"
                 data-song-artist="{{ song.artist }}"
-            >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9 18V5l12-2v13"/>
-                    <circle cx="6" cy="18" r="3"/>
-                    <circle cx="18" cy="16" r="3"/>
-                </svg>
-                신청하기
-            </button>
+            >신청하기</button>
             {% endif %}
         </div>
     </article>
@@ -327,13 +262,9 @@
 
 <!-- Empty State -->
 <div id="playlist-empty" class="glass-card empty-state">
-    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--text-muted);">
-        <circle cx="11" cy="11" r="8"/>
-        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-    </svg>
     <h3>조건에 맞는 곡이 없습니다</h3>
     <p>검색어 또는 선택된 필터 조건을 변경하거나 초기화해 보세요.</p>
-    <button type="button" id="reset-filters-btn" class="btn btn-secondary">필터 초기화</button>
+    <button type="button" id="reset-filters-btn" class="btn btn-secondary btn-sm">필터 초기화</button>
 </div>
 
 {% if can_edit_playlist %}
@@ -347,7 +278,7 @@
 >
     <div class="bulk-bar-inner">
         <div class="bulk-bar-count">
-            <span class="bulk-count-dot"></span>
+            <span class="bulk-count-dot" aria-hidden="true"></span>
             <span><strong id="bulk-selected-count">0</strong>곡 선택됨</span>
         </div>
 
@@ -387,12 +318,7 @@
                 class="btn btn-ai-scan btn-sm"
                 data-bulk-scan-url="{% url 'playlist:bulk_scan_songs' %}"
                 title="선택한 곡 중 미스캔 악보의 비어 있는 BPM·키를 자동 추출합니다"
-            >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/>
-                </svg>
-                선택 곡 AI 스캔
-            </button>
+            >선택 곡 AI 스캔</button>
             <button type="button" id="bulk-select-all-floating-btn" class="btn btn-secondary btn-sm">전체 선택</button>
             <button type="button" id="bulk-clear-btn" class="btn btn-secondary btn-sm">선택 해제</button>
         </div>

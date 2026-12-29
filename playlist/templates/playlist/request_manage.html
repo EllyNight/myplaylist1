@@ -2,51 +2,49 @@
 
 {% block title %}신청곡 관리 | {{ site_name }}{% endblock %}
 
-{% block content %}
-<div class="detail-nav">
-    <div>
-        <h1 style="margin: 0; font-size: 1.5rem;">방송용 신청곡 큐 관리</h1>
-        <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">클릭 한 번으로 연주 시작 · 완료 · 패스 상태를 전환할 수 있습니다.</p>
+{% block sidebar_extra %}
+<section class="sidebar-section" aria-label="신청곡 요약">
+    <div class="sidebar-section-title">QUEUE SUMMARY</div>
+    <div class="stats-grid stats-grid-sidebar-5">
+        <div class="stat-card stat-pending" style="cursor: default;">
+            <span class="stat-label">승인대기</span>
+            <span class="stat-value" id="req-count-pending">{{ counts.pending }}</span>
+        </div>
+        <div class="stat-card stat-ready" style="cursor: default;">
+            <span class="stat-label">연주중</span>
+            <span class="stat-value" id="req-count-playing">{{ counts.playing }}</span>
+        </div>
+        <div class="stat-card stat-setlist" style="cursor: default;">
+            <span class="stat-label">대기중</span>
+            <span class="stat-value" id="req-count-waiting">{{ counts.waiting }}</span>
+        </div>
+        <div class="stat-card stat-sheets" style="cursor: default;">
+            <span class="stat-label">완료</span>
+            <span class="stat-value" id="req-count-done">{{ counts.done }}</span>
+        </div>
+        <div class="stat-card stat-total" style="cursor: default;">
+            <span class="stat-label">패스</span>
+            <span class="stat-value" id="req-count-skipped">{{ counts.skipped }}</span>
+        </div>
     </div>
-    <div class="detail-nav-arrows">
-        <a href="{% url 'playlist:request_overlay' %}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">OBS 오버레이 열기 &rarr;</a>
-        <a href="{% url 'playlist:song_list' %}" class="btn btn-secondary btn-sm">플레이리스트</a>
+    <div class="sidebar-toggle-stack">
+        <a href="{% url 'playlist:request_overlay' %}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">OBS 오버레이 열기 &nearr;</a>
+        <a href="{% url 'playlist:song_list' %}" class="btn btn-secondary btn-sm">&larr; 플레이리스트</a>
+    </div>
+</section>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-head-title">방송용 신청곡 큐 관리</h1>
+        <p class="page-head-sub">치지직 방송 감지, 신청곡 승인/대기열, OBS 오버레이 설정을 한 화면에서 제어합니다.</p>
     </div>
 </div>
 
-<section class="stats-grid stats-grid-5" aria-label="신청곡 요약">
-    <div class="stat-card stat-pending" style="cursor: default;">
-        <div>
-            <div class="stat-label">승인대기</div>
-            <div class="stat-value" id="req-count-pending">{{ counts.pending }}</div>
-        </div>
-    </div>
-    <div class="stat-card stat-ready" style="cursor: default;">
-        <div>
-            <div class="stat-label">연주중</div>
-            <div class="stat-value" id="req-count-playing">{{ counts.playing }}</div>
-        </div>
-    </div>
-    <div class="stat-card stat-setlist" style="cursor: default;">
-        <div>
-            <div class="stat-label">대기중</div>
-            <div class="stat-value" id="req-count-waiting">{{ counts.waiting }}</div>
-        </div>
-    </div>
-    <div class="stat-card stat-sheets" style="cursor: default;">
-        <div>
-            <div class="stat-label">완료</div>
-            <div class="stat-value" id="req-count-done">{{ counts.done }}</div>
-        </div>
-    </div>
-    <div class="stat-card stat-total" style="cursor: default;">
-        <div>
-            <div class="stat-label">패스</div>
-            <div class="stat-value" id="req-count-skipped">{{ counts.skipped }}</div>
-        </div>
-    </div>
-</section>
-
+<div class="manage-workspace">
+    <!-- Left Control Pane -->
+    <div class="manage-control-pane">
 <!-- CHZZK Live Detection & Approval Mode Control Panel -->
 <section class="glass-card sheet-section" id="stream-control-section">
     {{ stream_state|json_script:"stream-state-data" }}
@@ -295,9 +293,12 @@
         </div>
     </div>
 </section>
+    </div><!-- /.manage-control-pane -->
 
+    <!-- Right Queue & Preview Pane -->
+    <div class="manage-queue-pane">
 <!-- Quick Manual Request Add Form -->
-<section class="glass-card sheet-section" style="padding: 18px 20px;">
+<section class="glass-card sheet-section" style="padding: 14px 16px;">
     <form id="req-manual-form" class="req-manual-form">
         <input type="text" id="req-input-requester" class="form-input form-input-sm" placeholder="시청자 닉네임 *" required>
         <input type="text" id="req-input-query" class="form-input form-input-sm" placeholder="곡 제목 또는 ID *" required>
@@ -438,6 +439,8 @@
         {% endfor %}
     </div>
 </section>
+    </div><!-- /.manage-queue-pane -->
+</div><!-- /.manage-workspace -->
 {% endblock %}
 
 {% block extra_scripts %}

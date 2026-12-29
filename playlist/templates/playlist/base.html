@@ -6,9 +6,7 @@
         (function () {
             try {
                 var t = localStorage.getItem('pb_theme');
-                if (t === 'light' || t === 'dark') {
-                    document.documentElement.setAttribute('data-theme', t);
-                }
+                document.documentElement.setAttribute('data-theme', (t === 'dark' || t === 'light') ? t : 'light');
             } catch (e) {}
         })();
     </script>
@@ -27,137 +25,128 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    <header class="site-header">
-        <div class="container header-inner">
-            <div class="brand-wrap">
-                <a href="{% url 'playlist:song_list' %}" class="brand-link">
-                    <span class="brand-icon" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="2.5" y="4.5" width="19" height="15" rx="2"/>
-                            <line x1="7.25" y1="4.5" x2="7.25" y2="19.5"/>
-                            <line x1="12" y1="4.5" x2="12" y2="19.5"/>
-                            <line x1="16.75" y1="4.5" x2="16.75" y2="19.5"/>
-                            <line x1="7.25" y1="12" x2="7.25" y2="4.5" stroke-width="3.2"/>
-                            <line x1="12" y1="12" x2="12" y2="4.5" stroke-width="3.2"/>
-                            <line x1="16.75" y1="12" x2="16.75" y2="4.5" stroke-width="3.2"/>
+    <!-- Mobile / Tablet Collapsible Topbar (< 1024px) -->
+    <header class="mobile-topbar">
+        <button
+            type="button"
+            id="mobile-sidebar-toggle"
+            class="btn btn-secondary btn-sm mobile-menu-btn"
+            aria-controls="app-sidebar"
+            aria-expanded="false"
+        >
+            메뉴 / 필터
+        </button>
+        <a href="{% url 'playlist:song_list' %}" class="mobile-brand-link">{{ site_name }}</a>
+        {% if is_live %}
+        <span class="live-tag"><span class="live-dot" aria-hidden="true"></span>LIVE</span>
+        {% endif %}
+    </header>
+
+    <div class="app-shell">
+        <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+        <!-- Left Fixed Sidebar (>= 1024px) / Drawer (< 1024px) -->
+        <aside id="app-sidebar" class="app-sidebar" aria-label="사이드바 메뉴 및 필터">
+            <div class="sidebar-header">
+                <div class="brand-wrap">
+                    <a href="{% url 'playlist:song_list' %}" class="brand-link">
+                        <span class="brand-text-group">
+                            <span class="brand-title" id="site-brand-title">{{ site_name }}</span>
+                            <span class="brand-subtitle">{% if can_view_sheets %}ARCHIVE / SHEETS{% else %}MUSIC ARCHIVE{% endif %}</span>
+                        </span>
+                    </a>
+                    {% if can_manage_stream %}
+                    <button
+                        type="button"
+                        id="open-site-name-modal"
+                        class="brand-edit-btn"
+                        title="사이트 이름 변경 (최상위 관리자 전용)"
+                        aria-label="사이트 이름 변경"
+                    >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                            <path d="M11 4H4v16h16v-7"/>
+                            <path d="M18.5 2.5l3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                         </svg>
-                    </span>
-                    <span class="brand-text-group">
-                        <span class="brand-title" id="site-brand-title">{{ site_name }}</span>
-                        <span class="brand-subtitle">{% if can_view_sheets %}Studio Archive &amp; Sheet Vault{% else %}Studio Music Archive{% endif %}</span>
-                    </span>
-                </a>
-                {% if can_manage_stream %}
+                    </button>
+                    {% endif %}
+                </div>
                 <button
                     type="button"
-                    id="open-site-name-modal"
-                    class="brand-edit-btn"
-                    title="사이트 이름 변경 (최상위 관리자 전용)"
-                    aria-label="사이트 이름 변경"
-                >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                    </svg>
-                </button>
-                {% endif %}
+                    id="mobile-sidebar-close"
+                    class="btn btn-ghost btn-sm mobile-close-btn"
+                    aria-label="메뉴 닫기"
+                >닫기</button>
             </div>
 
-            <nav class="header-actions" aria-label="주 메뉴">
-                <button
-                    type="button"
-                    id="theme-toggle-btn"
-                    class="btn btn-secondary btn-icon-theme"
-                    title="라이트 모드로 전환"
-                    aria-label="테마 전환"
-                >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="4"/>
-                        <line x1="12" y1="2" x2="12" y2="4"/>
-                        <line x1="12" y1="20" x2="12" y2="22"/>
-                        <line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/>
-                        <line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/>
-                        <line x1="2" y1="12" x2="4" y2="12"/>
-                        <line x1="20" y1="12" x2="22" y2="12"/>
-                        <line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/>
-                        <line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>
-                    </svg>
-                </button>
-                {% if user.is_authenticated %}
-                    {% if can_manage_stream %}
-                    <a href="{% url 'playlist:request_manage' %}" class="btn btn-secondary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="8" y1="6" x2="21" y2="6"/>
-                            <line x1="8" y1="12" x2="21" y2="12"/>
-                            <line x1="8" y1="18" x2="21" y2="18"/>
-                            <line x1="3" y1="6" x2="3.01" y2="6"/>
-                            <line x1="3" y1="12" x2="3.01" y2="12"/>
-                            <line x1="3" y1="18" x2="3.01" y2="18"/>
-                        </svg>
-                        신청곡 관리
-                    </a>
-                    {% endif %}
-                    {% if can_edit_playlist %}
-                    <a href="{% url 'playlist:song_create' %}" class="btn btn-primary">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="12" y1="5" x2="12" y2="19"/>
-                            <line x1="5" y1="12" x2="19" y2="12"/>
-                        </svg>
-                        새 곡 추가
-                    </a>
-                    {% endif %}
-                    <form method="post" action="{% url 'playlist:logout' %}" class="inline-logout-form">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-secondary">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                                <polyline points="16 17 21 12 16 7"/>
-                                <line x1="21" y1="12" x2="9" y2="12"/>
-                            </svg>
-                            로그아웃
-                        </button>
-                    </form>
-                {% else %}
-                <a href="{% url 'playlist:login' %}" class="btn btn-secondary">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                    </svg>
-                    관리자 로그인
+            <nav class="sidebar-nav" aria-label="주 메뉴">
+                <a href="{% url 'playlist:song_list' %}" class="sidebar-nav-link {% if request.resolver_match.url_name == 'song_list' %}active{% endif %}">
+                    플레이리스트
+                </a>
+                {% if can_manage_stream %}
+                <a href="{% url 'playlist:request_manage' %}" class="sidebar-nav-link {% if request.resolver_match.url_name == 'request_manage' %}active{% endif %}">
+                    신청곡 관리
+                </a>
+                {% endif %}
+                {% if can_edit_playlist %}
+                <a href="{% url 'playlist:song_create' %}" class="btn btn-primary sidebar-cta-btn">
+                    + 새 곡 추가
                 </a>
                 {% endif %}
             </nav>
-        </div>
-    </header>
 
-    <main class="main-content">
-        <div class="container">
-            {% if messages %}
-            <div class="messages-wrap">
-                {% for message in messages %}
-                <div class="alert alert-{{ message.tags|default:'info' }}">
-                    <span>{{ message }}</span>
-                    <button type="button" class="alert-close" onclick="this.parentElement.remove()" aria-label="닫기">&times;</button>
-                </div>
-                {% endfor %}
+            <div class="sidebar-extra">
+                {% block sidebar_extra %}{% endblock %}
             </div>
-            {% endif %}
 
-            {% block content %}{% endblock %}
-        </div>
-    </main>
+            <div class="sidebar-footer">
+                <button
+                    type="button"
+                    id="theme-toggle-btn"
+                    class="btn btn-secondary btn-sm sidebar-theme-btn"
+                    title="다크 모드로 전환"
+                    aria-label="테마 전환"
+                    aria-pressed="false"
+                >DARK MODE</button>
 
-    <footer class="site-footer">
-        <div class="container">
-            <span id="site-footer-name">{{ site_name }}</span> &middot; {% if can_view_sheets %}Music Performance Archive &amp; Sheet Music Manager{% else %}Music Performance Archive{% endif %}
+                {% if user.is_authenticated %}
+                <form method="post" action="{% url 'playlist:logout' %}" class="inline-logout-form">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-secondary btn-sm sidebar-auth-btn">로그아웃</button>
+                </form>
+                {% else %}
+                <a href="{% url 'playlist:login' %}" class="btn btn-secondary btn-sm sidebar-auth-btn">관리자 로그인</a>
+                {% endif %}
+            </div>
+        </aside>
+
+        <!-- Right High-Density Main Workspace -->
+        <div class="app-main">
+            <main class="main-content">
+                {% if messages %}
+                <div class="messages-wrap">
+                    {% for message in messages %}
+                    <div class="alert alert-{{ message.tags|default:'info' }}">
+                        <span>{{ message }}</span>
+                        <button type="button" class="alert-close" onclick="this.parentElement.remove()" aria-label="닫기">&times;</button>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                {% block content %}{% endblock %}
+            </main>
+
+            <footer class="site-footer">
+                <span id="site-footer-name">{{ site_name }}</span> &middot; {% if can_view_sheets %}Music Performance Archive &amp; Sheet Music Manager{% else %}Music Performance Archive{% endif %}
+            </footer>
         </div>
-    </footer>
+    </div>
 
     {% if can_manage_stream %}
     <div id="site-name-modal" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="site-name-modal-title">
         <div class="glass-card confirm-dialog">
             <h3 id="site-name-modal-title">사이트 이름 변경</h3>
-            <p style="margin-bottom: 14px;">네비게이션 바, 브라우저 제목, 푸터에 표시될 이름을 설정합니다. (최상위 관리자 전용)</p>
+            <p style="margin-bottom: 14px;">사이드바, 브라우저 제목, 푸터에 표시될 이름을 설정합니다. (최상위 관리자 전용)</p>
             <form id="site-name-form" data-save-url="{% url 'playlist:api_site_settings' %}">
                 <div class="form-group" style="margin-bottom: 16px;">
                     <label class="form-label" for="site-name-input">사이트 이름</label>
@@ -184,16 +173,9 @@
     {% if is_live %}
     <div id="public-request-modal" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="public-request-title">
         <div class="glass-card confirm-dialog">
-            <h3 id="public-request-title" class="dialog-title-inline">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9 18V5l12-2v13"/>
-                    <circle cx="6" cy="18" r="3"/>
-                    <circle cx="18" cy="16" r="3"/>
-                </svg>
-                <span>곡 신청하기</span>
-            </h3>
+            <h3 id="public-request-title">곡 신청하기</h3>
             <p style="margin-bottom: 12px;">
-                선택곡: <strong id="pub-req-song-label" style="color: var(--text-primary);"></strong>
+                선택곡: <strong id="pub-req-song-label" style="color: var(--fg);"></strong>
             </p>
             <form id="public-request-form" data-request-url="{% url 'playlist:api_requests_public_add' %}">
                 <input type="hidden" id="pub-req-song-id" value="">
@@ -220,7 +202,7 @@
                 </div>
                 <div class="confirm-actions">
                     <button type="button" id="cancel-public-request" class="btn btn-secondary">취소</button>
-                    <button type="submit" id="submit-public-request" class="btn btn-live-request">신청 제출</button>
+                    <button type="submit" id="submit-public-request" class="btn btn-primary">신청 제출</button>
                 </div>
             </form>
         </div>

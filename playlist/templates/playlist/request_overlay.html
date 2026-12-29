@@ -10,10 +10,10 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
     <style>
         :root {
-            --accent-color: #38bdf8;
-            --text-color: #f4f4f5;
-            --bg-rgba: rgba(15, 23, 42, 0.7);
-            --accent-bg-rgba: rgba(56, 189, 248, 0.15);
+            --accent-color: #d9381e;
+            --text-color: #f8f8f6;
+            --bg-rgba: rgba(17, 17, 17, 0.84);
+            --accent-bg-rgba: rgba(217, 56, 30, 0.14);
             --font-size: 16px;
             --margin-x: 24px;
             --margin-y: 24px;
@@ -63,11 +63,9 @@
         }
         .overlay-panel {
             width: 100%;
-            border-radius: 6px;
+            border-radius: 2px;
             background: var(--bg-rgba);
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(248, 248, 246, 0.22);
             overflow: hidden;
         }
         .overlay-header {
@@ -75,8 +73,8 @@
             align-items: center;
             justify-content: space-between;
             gap: 0.6em;
-            padding: 0.62em 0.85em;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+            padding: 0.6em 0.85em;
+            border-bottom: 1px solid rgba(248, 248, 246, 0.14);
         }
         .overlay-heading {
             display: inline-flex;
@@ -101,10 +99,10 @@
             font-size: 0.64em;
             font-weight: 600;
             letter-spacing: 0.06em;
-            padding: 0.18em 0.5em;
-            border-radius: 3px;
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            background: rgba(255, 255, 255, 0.06);
+            padding: 0.16em 0.48em;
+            border-radius: 2px;
+            border: 1px solid rgba(248, 248, 246, 0.22);
+            background: transparent;
             color: var(--accent-color);
             white-space: nowrap;
             text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -128,7 +126,7 @@
         .np-dot {
             width: 6px;
             height: 6px;
-            border-radius: 50%;
+            border-radius: 0;
             background: var(--accent-color);
             flex-shrink: 0;
         }
@@ -265,12 +263,10 @@
             text-align: right;
         }
 
-        /* 0% Background Opacity: hide surface border & blur, keep crisp text-shadow */
+        /* 0% Background Opacity: hide surface border, keep crisp text-shadow */
         .overlay-wrap.is-transparent-bg .overlay-panel {
             background: transparent;
             border-color: transparent;
-            backdrop-filter: none;
-            -webkit-backdrop-filter: none;
         }
         .overlay-wrap.is-transparent-bg .overlay-header {
             border-bottom-color: transparent;
@@ -370,9 +366,9 @@
             const pos = VALID_POSITIONS.has(s.position) ? s.position : 'top-left';
             const marginX = Number.isFinite(Number(s.margin_x)) ? Math.max(0, Number(s.margin_x)) : 24;
             const marginY = Number.isFinite(Number(s.margin_y)) ? Math.max(0, Number(s.margin_y)) : 24;
-            const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : '#38bdf8';
-            const text = /^#[0-9a-fA-F]{6}$/.test(s.text_color || '') ? s.text_color : '#f4f4f5';
-            const bg = /^#[0-9a-fA-F]{6}$/.test(s.bg_color || '') ? s.bg_color : '#0f172a';
+            const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : '#d9381e';
+            const text = /^#[0-9a-fA-F]{6}$/.test(s.text_color || '') ? s.text_color : '#f8f8f6';
+            const bg = /^#[0-9a-fA-F]{6}$/.test(s.bg_color || '') ? s.bg_color : '#111111';
             const opacityNum = Number.isFinite(Number(s.bg_opacity)) ? Math.max(0, Math.min(100, Number(s.bg_opacity))) : 70;
             const alpha = opacityNum / 100;
             const accentBgAlpha = alpha > 0 ? Math.min(0.24, alpha * 0.22) : 0;
