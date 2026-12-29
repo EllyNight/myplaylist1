@@ -12,7 +12,7 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.db import connection, transaction
-from django.db.models import Count, F, Max, Q
+from django.db.models import Case, Count, F, IntegerField, Max, Q, Value, When
 from django.db.utils import OperationalError, ProgrammingError
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
@@ -273,6 +273,30 @@ def _serialize_song_request(req):
     }
 
 
+_SONG_NUMBER_QUERY_RE = re.compile(r'^#?([0-9]+)$')
+
+
+def _parse_song_number_query(query):
+    """순수 ASCII 숫자 또는 '#숫자' 검색어를 안전한 32비트 이하 정수로 파싱합니다."""
+    text = (query or '').strip()
+    match = _SONG_NUMBER_QUERY_RE.fullmatch(text)
+    if not match:
+        return None
+    num = int(match.group(1))
+    if 0 <= num <= MAX_PG_INT32:
+        return num
+    return None
+
+
+def _build_song_search_q(query):
+    """제목·아티스트 부분 일치에 곡 번호(Song.number) 정확 일치를 OR 결합합니다."""
+    query_filter = Q(title__icontains=query) | Q(artist__icontains=query)
+    parsed_number = _parse_song_number_query(query)
+    if parsed_number is not None:
+        query_filter |= Q(number=parsed_number)
+    return query_filter, parsed_number
+
+
 def _get_playlist_stats(include_sheets=False):
     stats = {
         'total': Song.objects.count(),
@@ -329,8 +353,10 @@ def song_list(request):
         q or genre != 'ALL' or category != 'ALL' or status != 'ALL' or has_sheets or setlist
     )
 
+    parsed_number = None
     if q:
-        songs = songs.filter(Q(title__icontains=q) | Q(artist__icontains=q))
+        search_q, parsed_number = _build_song_search_q(q)
+        songs = songs.filter(search_q)
     if genre == 'UNSET':
         songs = songs.filter(genre='')
     elif genre != 'ALL':
@@ -350,13 +376,25 @@ def song_list(request):
         songs = songs.filter(is_setlist=True)
 
     if sort == 'title':
-        songs = songs.order_by('title', 'id')
+        order_fields = ['title', 'id']
     elif sort == 'artist':
-        songs = songs.order_by('artist', 'title', 'id')
+        order_fields = ['artist', 'title', 'id']
     elif sort == 'updated':
-        songs = songs.order_by('-updated_at', 'id')
+        order_fields = ['-updated_at', 'id']
     else:
-        songs = songs.order_by(F('number').asc(nulls_last=True), 'title', 'id')
+        order_fields = [F('number').asc(nulls_last=True), 'title', 'id']
+
+    if parsed_number is not None:
+        songs = songs.annotate(
+            _exact_number_rank=Case(
+                When(number=parsed_number, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            )
+        )
+        order_fields = ['_exact_number_rank', *order_fields]
+
+    songs = songs.order_by(*order_fields)
 
     context = {
         'songs': songs,
@@ -1086,9 +1124,9 @@ def _match_song_by_query(query):
     text = (query or '').strip()
     if not text:
         return None
-    if text.isdigit():
-        num = int(text)
-        song = Song.objects.filter(pk=num).first() or Song.objects.filter(number=num).first()
+    parsed_number = _parse_song_number_query(text)
+    if parsed_number is not None:
+        song = Song.objects.filter(number=parsed_number).first() or Song.objects.filter(pk=parsed_number).first()
         if song:
             return song
     exact = Song.objects.filter(title__iexact=text).first()
@@ -1103,9 +1141,20 @@ def api_songs_search(request):
     """공개 방송용 곡 검색 API (상위 10곡, 악보 정보 절대 미포함)."""
     q = (request.GET.get('q') or '').strip()
     qs = Song.objects.all()
+    order_fields = [F('number').asc(nulls_last=True), 'title', 'id']
     if q:
-        qs = qs.filter(Q(title__icontains=q) | Q(artist__icontains=q))
-    qs = qs.order_by(F('number').asc(nulls_last=True), 'title', 'id')[:10]
+        search_q, parsed_number = _build_song_search_q(q)
+        qs = qs.filter(search_q)
+        if parsed_number is not None:
+            qs = qs.annotate(
+                _exact_number_rank=Case(
+                    When(number=parsed_number, then=Value(0)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            )
+            order_fields = ['_exact_number_rank', *order_fields]
+    qs = qs.order_by(*order_fields)[:10]
     return JsonResponse(
         {
             'ok': True,

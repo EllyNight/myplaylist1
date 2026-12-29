@@ -103,7 +103,7 @@ flowchart TD
     ├── views.py                      # 4단계 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
     ├── utils.py                      # can_manage_stream / can_edit_playlist / can_view_sheets 4단계 권한 통합 헬퍼
     ├── context_processors.py         # 전 템플릿 can_manage_stream, can_edit_playlist, can_view_sheets, site_name, is_live, auto_approve_requests 컨텍스트 프로세서
-    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스·복합 필터/검색/정렬/URL 동기화·app.js 통합·/healthz/·PG 방어 테스트 (35개)
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스·복합 필터/검색/정렬/URL 동기화·app.js 통합·/healthz/·PG 방어·곡 번호 검색 테스트 (36개)
     ├── services/
     │   ├── __init__.py
     │   ├── chzzk.py                  # 치지직(CHZZK) live-status 감지 서비스 (urllib.request + 60초 캐싱)
@@ -228,7 +228,7 @@ erDiagram
 | `/song/<pk>/edit/` | GET/POST | `song_edit` (`playlist:song_edit`) | 하위 관리자 이상 (`can_edit_playlist`) | 곡 정보 수정 + 추가 업로드 + 등록 악보 인라인/일괄 관리 |
 | `/song/<pk>/delete/` | GET/POST | `song_delete` (`playlist:song_delete`) | 하위 관리자 이상 (`can_edit_playlist`) | 곡 및 연결된 모든 악보 파일/레코드 영구 삭제 |
 | `/sheets/<sheet_id>/file/` | GET | `sheet_file` (`playlist:sheet_file`) | 승인/스태프 (`404` 은닉) | 보호된 악보 파일 스트리밍 (`FileResponse`, `?download=1` 첨부 다운로드, 미승인 시 `Http404`) |
-| `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (상위 10곡, 악보 정보 미포함 JSON) |
+| `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (제목·아티스트·곡 번호 `12`/`#12`, 정확한 번호 우선, 상위 10곡, 악보 정보 미포함 JSON) |
 | `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING` 신청곡 큐 + `settings`(OBS 오버레이 설정) JSON |
 | `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 최고 관리자 (`is_superuser`) | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
 | `/api/requests/public-add/` | POST | `api_requests_public_add` (`playlist:api_requests_public_add`) | 공개 (방송 중 한정) | 비로그인 방문자 곡 신청 (30초 쿨타임, 자동=`WAITING`/수동=`PENDING` 분기) |
@@ -298,7 +298,7 @@ erDiagram
 - 서버가 곡 목록과 요약 통계를 내려줍니다. `with_sheets` 통계 카드, `data-sheets` 속성, `악보 있음` 필터 칩은 **`can_view_sheets=True`일 때만** 렌더링되며, 미승인·비로그인 시에는 3열 통계(`전체 곡`, `완곡 가능`, `셋리스트`)만 표시되고 `?has_sheets=1` 파라미터도 무시됩니다.
 - 각 곡 항목(`<article class="song-item">`)에 `data-song-id`, `data-number`, `data-title`, `data-artist`, `data-category`, `data-status`, `data-genre`, `data-setlist`, `data-updated`(승인 시 `data-sheets` 포함) 속성을 부여합니다.
 - [app.js](playlist/static/playlist/js/app.js)가 이 속성을 읽어 **서버 재요청 없이 즉시** 다음 기능을 수행합니다.
-  - 곡 제목/아티스트 실시간 검색 (초기 URL에 서버 필터 검색어 `q`가 포함된 상태에서 검색어를 지우거나 범위를 넓히면 300ms 디바운스·`Enter` 즉시 재조회로 DOM과 URL 불일치를 방지)
+  - 곡 제목/아티스트/곡 번호(`12`, `#12`, `#012`) 실시간 검색 (정확한 번호 일치 최상단 우선 노출, 초기 URL에 서버 필터 검색어 `q`가 포함된 상태에서 검색어를 지우거나 범위를 넓히면 300ms 디바운스·`Enter` 즉시 재조회로 DOM과 URL 불일치를 방지)
   - 장르(`전체` / `K-POP` / `J-POP` / `POP` / `기타` / `미분류`, GET `?genre=...` 서버·클라이언트 조합 필터 지원)
   - 카테고리(`전체` / `Piano` / `Band` / `Vocal` — **중복 토글 지원**, 클릭 순서와 무관하게 `PIANO,BAND,VOCAL` 정규 순서로 중복 제거·직렬화), 토글(`악보 있음`(승인 사용자/관리자 한정) / `셋리스트만 보기`), 연습 상태별 필터 조합
   - 정렬(`번호순`(`#000` 포함) / `제목순` / `아티스트순` / `최근 수정순` — 서버·클라이언트 모두 `songId` 타이브레이커 일치)
@@ -392,12 +392,12 @@ python manage.py test playlist -v 2
 
 | 항목 | 결과 |
 | --- | --- |
-| 호스트 SQLite 검증 | 총 **35개** — **통과(OK) 35** / 실패 0 / 오류 0 / 스킵 0 (`8.678s`, `check`·`makemigrations --check` 통과) |
-| Docker PostgreSQL 16 검증 | 총 **35개** — **통과(OK) 34** / 실패 0 / 오류 0 / 스킵 1 (`6.679s`, `python:3.11-slim` 이미지에 Node.js 미포함으로 `app.js` 테스트 1건만 스킵) |
-| GitHub Actions 이중 DB CI | `.github/workflows/ci.yml` — `ubuntu-latest` + Node.js 20 환경에서 SQLite·PostgreSQL 16 **모두 35/35 (`skipped=0`)** 및 `check --deploy`(`security.W019`만 허용) 자동 검증 |
+| 호스트 SQLite 검증 | 총 **36개** — **통과(OK) 36** / 실패 0 / 오류 0 / 스킵 0 (`21.169s`, `check` 통과) |
+| Docker PostgreSQL 16 검증 | 총 **35개** — **통과(OK) 34** / 실패 0 / 오류 0 / 스킵 1 (`6.679s`, `python:3.11-slim` 이미지에 Node.js 미포함으로 `app.js` 테스트 1건만 스킵 — 직전 검증 기준) |
+| GitHub Actions 이중 DB CI | `.github/workflows/ci.yml` — `ubuntu-latest` + Node.js 20 환경에서 SQLite·PostgreSQL 16 **모두 36/36 (`skipped=0`)** 및 `check --deploy`(`security.W019`만 허용) 자동 검증 |
 | 외부 API 처리 | **실제 외부 호출 없음 (전부 Mock 처리)** — Gemini(`google.genai.Client`, `scan_song_sheet`)와 치지직(`urllib.request.urlopen`) 모두 `unittest.mock.patch`로 격리 |
 
-[tests.py](playlist/tests.py)는 다음 35개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 36개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -433,6 +433,7 @@ python manage.py test playlist -v 2
 33. `has_sheets=1` 4단계 권한별 은닉/노출 및 다중 악보 곡 `sheet_count` 중복 행 방지 검증
 34. Node.js 기반 실제 `app.js` 클라이언트 통합 테스트(복합 필터·검색·정렬·타이브레이커·URL 해시/쿼리 동기화·서버 필터 초기 로드 시 검색어 지우기/300ms 디바운스/`Enter` 재조회·통계 숏컷 검색어 초기화·비로그인 `has_sheets` URL 제거)
 35. `/healthz/` 경량 DB 헬스체크(`200 ok` / `503 error`), 싱글톤 Admin(`OverlaySetting`/`SiteSetting`) 2번째 객체 생성 차단, 악보 `order` PostgreSQL 32비트 정수 상한 검증(`0`, `-1`, `2147483648`, `bool` 거부) 및 `transaction.atomic()` savepoint 방어 검증
+36. 메인 플레이리스트(`/`, SSR 및 `app.js`)·`/api/songs/search/`·신청곡 매칭의 곡 번호(`Song.number`: `12`, `#12`, `#012`, `0`, `#000`) 검색, 정확한 번호 일치 상단 우선 정렬, 숫자 포함 제목·아티스트 `OR` 검색, 없는 번호·비숫자·32비트 초과 정수 안전 빈 결과 및 악보 정보 미노출 검증
 
 ### PythonAnywhere 배포 (기본 1인 상시 운영 — WSGI + SQLite)
 별도 서버 비용 없이 1인 개인 플레이리스트를 상시 운영할 수 있는 기본 호스팅 구성입니다. 상세 배포, 보안 설정 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

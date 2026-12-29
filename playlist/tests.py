@@ -2000,6 +2000,90 @@ class PlaylistAppTests(TestCase):
                 self.assertEqual(SiteSetting.get_site_name(), 'My Playlist')
             self.assertTrue(Song.objects.filter(pk=song.pk).exists())
 
+    @override_settings(STREAM_API_KEY='test-num-search-key-777')
+    def test_song_number_search_main_and_api(self):
+        song_1 = Song.objects.create(number=1, title='12월의 기적', artist='EXO')
+        song_12 = Song.objects.create(number=12, title='사건의 지평선', artist='윤하')
+        SheetMusic.objects.create(
+            song=song_12,
+            label='비공개 악보',
+            file=SimpleUploadedFile('num_search.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf'),
+            order=1,
+        )
+        song_0 = Song.objects.create(number=0, title='인트로 곡', artist='연주자')
+        song_title_1994 = Song.objects.create(number=None, title='1994년 어느 늦은 밤', artist='장혜진')
+        song_1994 = Song.objects.create(number=1994, title='다른 노래', artist='365밴드')
+
+        list_url = reverse('playlist:song_list')
+        search_url = reverse('playlist:api_songs_search')
+        add_url = reverse('playlist:api_requests_add')
+
+        # Main playlist placeholder & number search
+        r_home = self.client.get(list_url)
+        self.assertContains(r_home, 'placeholder="제목, 아티스트, 번호(#12) 검색"')
+
+        self.assertEqual(list(self.client.get(list_url, {'q': '12'}).context['songs']), [song_12, song_1])
+        self.assertEqual(list(self.client.get(list_url, {'q': '#12'}).context['songs']), [song_12])
+        self.assertEqual(list(self.client.get(list_url, {'q': '#012'}).context['songs']), [song_12])
+        self.assertEqual(list(self.client.get(list_url, {'q': '012'}).context['songs']), [song_12])
+        self.assertEqual(list(self.client.get(list_url, {'q': '0'}).context['songs']), [song_0])
+        self.assertEqual(list(self.client.get(list_url, {'q': '#000'}).context['songs']), [song_0])
+        self.assertEqual(
+            list(self.client.get(list_url, {'q': '1994'}).context['songs']),
+            [song_1994, song_title_1994],
+        )
+        self.assertEqual(list(self.client.get(list_url, {'q': '365'}).context['songs']), [song_1994])
+        # Exact number match stays pinned at top even under title sort
+        self.assertEqual(
+            list(self.client.get(list_url, {'q': '12', 'sort': 'title'}).context['songs']),
+            [song_12, song_1],
+        )
+
+        # Missing / invalid / overflow queries return 200 and empty result safely
+        for empty_q in ('99999', '#99999', '#abc', '-12', '##12', '99999999999999999999'):
+            with self.subTest(list_q=empty_q):
+                r_empty = self.client.get(list_url, {'q': empty_q})
+                self.assertEqual(r_empty.status_code, 200)
+                self.assertEqual(list(r_empty.context['songs']), [])
+
+        # Public API /api/songs/search/ supports number search without leaking sheet info
+        r_api_12 = self.client.get(search_url, {'q': '12'})
+        self.assertEqual(r_api_12.status_code, 200)
+        d_12 = r_api_12.json()
+        self.assertEqual(d_12['count'], 2)
+        self.assertEqual([s['id'] for s in d_12['songs']], [song_12.pk, song_1.pk])
+        self.assertEqual(set(d_12['songs'][0].keys()), {'id', 'title', 'artist', 'key', 'bpm', 'genre'})
+
+        for q_val, expected_ids in (
+            ('#12', [song_12.pk]),
+            ('#012', [song_12.pk]),
+            ('0', [song_0.pk]),
+            ('#000', [song_0.pk]),
+            ('1994', [song_1994.pk, song_title_1994.pk]),
+        ):
+            with self.subTest(api_q=q_val):
+                r_api = self.client.get(search_url, {'q': q_val})
+                self.assertEqual(r_api.status_code, 200)
+                data = r_api.json()
+                self.assertEqual(data['count'], len(expected_ids))
+                self.assertEqual([s['id'] for s in data['songs']], expected_ids)
+
+        for empty_q in ('99999', '#abc', '99999999999999999999'):
+            with self.subTest(api_empty_q=empty_q):
+                r_api_empty = self.client.get(search_url, {'q': empty_q})
+                self.assertEqual(r_api_empty.status_code, 200)
+                self.assertEqual(r_api_empty.json(), {'ok': True, 'count': 0, 'songs': []})
+
+        # Stream request matching accepts '#12' by Song.number
+        r_req = self.client.post(
+            add_url,
+            data=json.dumps({'requester': '시청자Num', 'query': '#12'}),
+            content_type='application/json',
+            HTTP_X_API_KEY='test-num-search-key-777',
+        )
+        self.assertEqual(r_req.status_code, 201)
+        self.assertEqual(r_req.json()['request']['song_id'], song_12.pk)
+
 
 class PlaylistMarkup(HTMLParser):
     """Capture the rendered controls and song attributes for SSR and Node tests."""
@@ -2509,5 +2593,30 @@ for (const [shortcut, param, field, value] of [
     server.input('Tr');
     server.button('statShortcut', shortcut);
     server.expectNavigation(target);
+}
+
+{
+    const p = mount(pages.full);
+    p.input('8');
+    assert.deepEqual(p.visible(), [first, second]);
+    assert.equal(p.url(), '/?q=8');
+    p.input('#8');
+    assert.deepEqual(p.visible(), [first, second]);
+    assert.equal(p.url(), '/?q=%238');
+    p.input('#008');
+    assert.deepEqual(p.visible(), [first, second]);
+    assert.equal(p.url(), '/?q=%23008');
+    p.input('0');
+    assert.deepEqual(p.visible(), [zero]);
+    assert.equal(p.url(), '/?q=0');
+    p.input('#000');
+    assert.deepEqual(p.visible(), [zero]);
+    assert.equal(p.url(), '/?q=%23000');
+    p.input('9999');
+    assert.deepEqual(p.visible(), []);
+    assert.equal(p.url(), '/?q=9999');
+    p.click('search-clear-btn');
+    assert.equal(p.url(), '/');
+    assert.equal(p.visible().length, pages.full.rows.length);
 }
 """

@@ -173,6 +173,18 @@
         };
         const isServerFiltered = init.serverFiltered === '1';
         const initialServerQ = isServerFiltered ? state.q.toLowerCase() : '';
+        const SONG_NUMBER_QUERY_RE = /^#?([0-9]+)$/;
+        const MAX_PG_INT32 = 2147483647;
+        function parseSongNumberQuery(raw) {
+            const match = String(raw || '').trim().match(SONG_NUMBER_QUERY_RE);
+            if (!match) return null;
+            const num = Number(match[1]);
+            if (Number.isSafeInteger(num) && num >= 0 && num <= MAX_PG_INT32) {
+                return num;
+            }
+            return null;
+        }
+        const initialServerNum = parseSongNumberQuery(initialServerQ);
         let searchTimer = null;
 
         // Restore view mode
@@ -222,8 +234,14 @@
 
         function sortItems() {
             const items = Array.from(songsContainer.querySelectorAll('.song-item'));
+            const parsedNumber = parseSongNumberQuery(state.q);
             const byTitle = (a, b) => (a.dataset.title || '').localeCompare(b.dataset.title || '', 'ko');
             items.sort((a, b) => {
+                if (parsedNumber !== null) {
+                    const exactA = a.dataset.number !== '' && Number(a.dataset.number) === parsedNumber ? 0 : 1;
+                    const exactB = b.dataset.number !== '' && Number(b.dataset.number) === parsedNumber ? 0 : 1;
+                    if (exactA !== exactB) return exactA - exactB;
+                }
                 const byId = Number(a.dataset.songId || 0) - Number(b.dataset.songId || 0);
                 if (state.sort === 'title') {
                     return byTitle(a, b) || byId;
@@ -278,13 +296,16 @@
             // A pending search needs rows outside this page, even if the sort changes.
             if (searchTimer !== null) return;
             syncChipUI();
+            sortItems();
             const query = state.q.toLowerCase();
+            const parsedNumber = parseSongNumberQuery(state.q);
             const items = songsContainer.querySelectorAll('.song-item');
             let visible = 0;
 
             items.forEach((item) => {
                 const title = (item.dataset.title || '').toLowerCase();
                 const artist = (item.dataset.artist || '').toLowerCase();
+                const numStr = item.dataset.number || '';
                 const genre = (item.dataset.genre || '').toUpperCase();
                 const catParts = item.dataset.categoryParts || item.dataset.category || '';
                 const status = item.dataset.status || '';
@@ -292,7 +313,11 @@
                 const isSetlist = item.dataset.setlist === '1';
 
                 let show = true;
-                if (query && !title.includes(query) && !artist.includes(query)) show = false;
+                if (query) {
+                    const matchesText = title.includes(query) || artist.includes(query);
+                    const matchesNumber = parsedNumber !== null && numStr !== '' && Number(numStr) === parsedNumber;
+                    if (!matchesText && !matchesNumber) show = false;
+                }
                 if (show && !matchesGenre(genre, state.genre)) show = false;
                 if (show && !matchesCategory(catParts, state.categories)) show = false;
                 if (show && state.status !== 'ALL' && status !== state.status) show = false;
@@ -340,8 +365,15 @@
             searchInput.addEventListener('input', () => {
                 cancelSearchReload();
                 state.q = searchInput.value.trim();
+                const nextNum = parseSongNumberQuery(state.q);
                 // Only refinements of the original server query are complete in the DOM.
-                if (initialServerQ && !state.q.toLowerCase().includes(initialServerQ)) {
+                if (
+                    initialServerQ
+                    && (
+                        !state.q.toLowerCase().includes(initialServerQ)
+                        || (nextNum !== null && nextNum !== initialServerNum)
+                    )
+                ) {
                     searchTimer = setTimeout(applyOrReloadFilters, 300);
                     syncChipUI();
                     return;
@@ -371,7 +403,6 @@
         if (sortSelect) {
             sortSelect.addEventListener('change', () => {
                 state.sort = sortSelect.value;
-                sortItems();
                 applyFilters();
             });
         }
