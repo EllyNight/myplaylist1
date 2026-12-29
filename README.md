@@ -96,7 +96,7 @@ flowchart TD
     ├── views.py                      # 4단계 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
     ├── utils.py                      # can_manage_stream / can_edit_playlist / can_view_sheets 4단계 권한 통합 헬퍼
     ├── context_processors.py         # 전 템플릿 can_manage_stream, can_edit_playlist, can_view_sheets, site_name, is_live, auto_approve_requests 컨텍스트 프로세서
-    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스 테스트 (27개)
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스·복합 필터/검색/정렬/URL 동기화 및 app.js 통합 테스트 (34개)
     ├── services/
     │   ├── __init__.py
     │   ├── chzzk.py                  # 치지직(CHZZK) live-status 감지 서비스 (urllib.request + 60초 캐싱)
@@ -290,11 +290,11 @@ erDiagram
 - 서버가 곡 목록과 요약 통계를 내려줍니다. `with_sheets` 통계 카드, `data-sheets` 속성, `악보 있음` 필터 칩은 **`can_view_sheets=True`일 때만** 렌더링되며, 미승인·비로그인 시에는 3열 통계(`전체 곡`, `완곡 가능`, `셋리스트`)만 표시되고 `?has_sheets=1` 파라미터도 무시됩니다.
 - 각 곡 항목(`<article class="song-item">`)에 `data-song-id`, `data-number`, `data-title`, `data-artist`, `data-category`, `data-status`, `data-genre`, `data-setlist`, `data-updated`(승인 시 `data-sheets` 포함) 속성을 부여합니다.
 - [app.js](playlist/static/playlist/js/app.js)가 이 속성을 읽어 **서버 재요청 없이 즉시** 다음 기능을 수행합니다.
-  - 곡 제목/아티스트 실시간 검색
+  - 곡 제목/아티스트 실시간 검색 (초기 URL에 서버 필터 검색어 `q`가 포함된 상태에서 검색어를 지우거나 범위를 넓히면 300ms 디바운스·`Enter` 즉시 재조회로 DOM과 URL 불일치를 방지)
   - 장르(`전체` / `K-POP` / `J-POP` / `POP` / `기타` / `미분류`, GET `?genre=...` 서버·클라이언트 조합 필터 지원)
-  - 카테고리(`전체` / `Piano` / `Band` / `Vocal` — **중복 토글 지원**, 예: `Piano` + `Vocal` 동시 선택 시 둘 다 포함한 곡 필터링), 토글(`악보 있음`(승인 사용자/관리자 한정) / `셋리스트만 보기`), 연습 상태별 필터 조합
-  - 정렬(`번호순` / `제목순` / `아티스트순` / `최근 수정순`)
-  - URL 쿼리 파라미터 동기화(`history.replaceState`) 및 통계 카드 클릭 숏컷
+  - 카테고리(`전체` / `Piano` / `Band` / `Vocal` — **중복 토글 지원**, 클릭 순서와 무관하게 `PIANO,BAND,VOCAL` 정규 순서로 중복 제거·직렬화), 토글(`악보 있음`(승인 사용자/관리자 한정) / `셋리스트만 보기`), 연습 상태별 필터 조합
+  - 정렬(`번호순`(`#000` 포함) / `제목순` / `아티스트순` / `최근 수정순` — 서버·클라이언트 모두 `songId` 타이브레이커 일치)
+  - 쿼리 파라미터 정규화(`genre`/`category`/`status`/`sort` 무효값 안전 폴백, SSR 활성 칩·정렬 선택 상태 동기화), URL 쿼리 동기화(`history.replaceState`, 해시 보존) 및 통계 카드 클릭 숏컷(기존 검색어 `q` 동시 초기화)
   - 리스트형 / 카드형 보기 전환 (`localStorage`의 `pb_playlist_view` 키에 저장)
 
 ### 7-2. 일괄 편집 & 전체 선택 (관리자 전용)
@@ -382,11 +382,11 @@ python manage.py test playlist -v 2
 | 항목 | 결과 |
 | --- | --- |
 | 실행 환경 | Django 5.2.20, 인메모리 SQLite 테스트 DB (`System check identified no issues`) |
-| 결과 요약 | 총 **27개** — **통과(OK) 27** / 실패(FAIL) 0 / 오류(ERROR) 0 / 스킵(SKIP) 0 |
-| 소요 시간 | `9.882s` (`Ran 27 tests in 9.882s`, exit code `0`) |
+| 결과 요약 | 총 **34개** — **통과(OK) 34** / 실패(FAIL) 0 / 오류(ERROR) 0 / 스킵(SKIP) 0 |
+| 소요 시간 | `11.353s` (`Ran 34 tests in 11.353s`, exit code `0`) |
 | 외부 API 처리 | **실제 외부 호출 없음 (전부 Mock 처리)** — Gemini(`google.genai.Client`, `scan_song_sheet`)와 치지직(`urllib.request.urlopen`) 모두 `unittest.mock.patch`로 격리 |
 
-[tests.py](playlist/tests.py)는 다음 28개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 34개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -415,6 +415,12 @@ python manage.py test playlist -v 2
 26. Django Admin 사용자 추가(`302`, `UNIQUE constraint` 500 방지 및 `UserProfile` 자동 생성), 수정 화면 인라인 표시, 프로필 누락 기존 계정 방어, 일괄 악보 승인 액션 및 `is_staff` 비-슈퍼유저의 Admin 접근 차단(`403`) 검증
 27. 4단계 권한 매트릭스(최고 관리자/하위 관리자/승인 일반 사용자/미승인·비로그인) 뷰·API·UI 노출 통합 검증
 28. 보안 하드닝 통합 테스트(세션 CSRF 강제, 빈 `STREAM_API_KEY` 차단, 비객체 JSON `400`, `sheet_file` 경로 탐색 차단·`nosniff`, 확장자 위조 매직 바이트 거부, `next` 오픈 리다이렉트 방어, `X-Forwarded-For` 레이트 리밋 우회 방어, 오버레이/대시보드 XSS 방어, AI 스캔 예외 메시지 마스킹)
+29. 복합 필터(`genre`+다중 `category`+`status`+`has_sheets`+`setlist`)+검색(`q`)+4종 정렬(`number=0` 포함) 및 SSR 활성 칩/정렬/초기화 상태 일치 검증
+30. 미분류 장르(`genre=UNSET`) 복합 필터 및 빈 검색 결과(`#playlist-empty` SSR 표시) 검증
+31. 다중 파트(`category`) 정규 순서(`PIANO,BAND,VOCAL`)·중복 제거·무효값 필터링 및 `CATEGORY_PARTS_MAP` 정확 매칭 검증
+32. 무효한 `genre`/`category`/`status`/`sort` 파라미터 안전 폴백 및 대소문자 무시 정렬(`?sort=TITLE`) 검증
+33. `has_sheets=1` 4단계 권한별 은닉/노출 및 다중 악보 곡 `sheet_count` 중복 행 방지 검증
+34. Node.js 기반 실제 `app.js` 클라이언트 통합 테스트(복합 필터·검색·정렬·타이브레이커·URL 해시/쿼리 동기화·서버 필터 초기 로드 시 검색어 지우기/300ms 디바운스/`Enter` 재조회·통계 숏컷 검색어 초기화·비로그인 `has_sheets` URL 제거)
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

@@ -52,17 +52,17 @@
             value="{{ initial_filters.q }}"
             autocomplete="off"
         >
-        <button type="button" id="search-clear-btn" class="search-clear" aria-label="검색어 지우기">&times;</button>
+        <button type="button" id="search-clear-btn" class="search-clear{% if initial_filters.q %} visible{% endif %}" aria-label="검색어 지우기">&times;</button>
     </div>
 
     <div class="toolbar-controls">
         <span class="results-meta">총 <strong id="visible-count">{{ songs|length }}</strong> / {{ stats.total }}곡</span>
 
         <select id="playlist-sort" class="sort-select" aria-label="정렬 기준">
-            <option value="number">번호순</option>
-            <option value="title">제목순</option>
-            <option value="artist">아티스트순</option>
-            <option value="updated">최근 수정순</option>
+            <option value="number"{% if initial_filters.sort == 'number' %} selected{% endif %}>번호순</option>
+            <option value="title"{% if initial_filters.sort == 'title' %} selected{% endif %}>제목순</option>
+            <option value="artist"{% if initial_filters.sort == 'artist' %} selected{% endif %}>아티스트순</option>
+            <option value="updated"{% if initial_filters.sort == 'updated' %} selected{% endif %}>최근 수정순</option>
         </select>
 
         <div class="view-toggle" role="group" aria-label="보기 방식 전환">
@@ -84,20 +84,20 @@
     </div>
     <div class="filter-strip-row">
         <span class="filter-strip-label">파트</span>
-        <button type="button" class="filter-chip active" data-filter-category="ALL">전체</button>
-        <button type="button" class="filter-chip" data-filter-category="PIANO">Piano</button>
-        <button type="button" class="filter-chip" data-filter-category="BAND">Band</button>
-        <button type="button" class="filter-chip" data-filter-category="VOCAL">Vocal</button>
+        <button type="button" class="filter-chip{% if not initial_category_parts %} active{% endif %}" data-filter-category="ALL">전체</button>
+        <button type="button" class="filter-chip{% if 'PIANO' in initial_category_parts %} active{% endif %}" data-filter-category="PIANO">Piano</button>
+        <button type="button" class="filter-chip{% if 'BAND' in initial_category_parts %} active{% endif %}" data-filter-category="BAND">Band</button>
+        <button type="button" class="filter-chip{% if 'VOCAL' in initial_category_parts %} active{% endif %}" data-filter-category="VOCAL">Vocal</button>
         <span class="filter-strip-sep" aria-hidden="true"></span>
         <span class="filter-strip-label">연습</span>
-        <button type="button" class="filter-chip" data-filter-status="READY">완곡 가능</button>
-        <button type="button" class="filter-chip" data-filter-status="PRACTICING">연습 중</button>
-        <button type="button" class="filter-chip" data-filter-status="PLANNED">연습 예정</button>
+        <button type="button" class="filter-chip{% if initial_filters.status == 'READY' %} active{% endif %}" data-filter-status="READY">완곡 가능</button>
+        <button type="button" class="filter-chip{% if initial_filters.status == 'PRACTICING' %} active{% endif %}" data-filter-status="PRACTICING">연습 중</button>
+        <button type="button" class="filter-chip{% if initial_filters.status == 'PLANNED' %} active{% endif %}" data-filter-status="PLANNED">연습 예정</button>
         <span class="filter-strip-sep" aria-hidden="true"></span>
         {% if can_view_sheets %}
-        <button type="button" class="filter-chip chip-emerald" data-filter-toggle="hasSheets">악보 있음</button>
+        <button type="button" class="filter-chip chip-emerald{% if initial_filters.has_sheets %} active{% endif %}" data-filter-toggle="hasSheets">악보 있음</button>
         {% endif %}
-        <button type="button" class="filter-chip chip-amber" data-filter-toggle="setlistOnly">셋리스트만 보기</button>
+        <button type="button" class="filter-chip chip-amber{% if initial_filters.setlist %} active{% endif %}" data-filter-toggle="setlistOnly">셋리스트만 보기</button>
     </div>
 </section>
 
@@ -147,7 +147,7 @@
     <article
         class="song-item"
         data-song-id="{{ song.pk }}"
-        data-number="{{ song.number|default:'' }}"
+        data-number="{{ song.number|default_if_none:'' }}"
         data-title="{{ song.title }}"
         data-artist="{{ song.artist }}"
         data-category="{{ song.category }}"
@@ -198,7 +198,7 @@
             </div>
 
             <div class="song-number">
-                {% if song.number %}#{{ song.number|stringformat:"03d" }}{% else %}—{% endif %}
+                {% if song.number is not None %}#{{ song.number|stringformat:"03d" }}{% else %}—{% endif %}
             </div>
 
             <a href="{% url 'playlist:song_detail' song.pk %}" class="song-main-link">
@@ -250,7 +250,7 @@
 </section>
 
 <!-- Empty State -->
-<div id="playlist-empty" class="glass-card empty-state">
+<div id="playlist-empty" class="glass-card empty-state{% if not songs %} visible{% endif %}">
     <h3>조건에 맞는 곡이 없습니다</h3>
     <p>검색어 또는 선택된 필터 조건을 변경하거나 초기화해 보세요.</p>
     <button type="button" id="reset-filters-btn" class="btn btn-secondary btn-sm">필터 초기화</button>

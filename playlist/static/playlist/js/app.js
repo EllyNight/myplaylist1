@@ -151,25 +151,29 @@
         const viewButtons = document.querySelectorAll('[data-view-mode]');
 
         const validParts = ['PIANO', 'BAND', 'VOCAL'];
-        const rawInitCat = (songsContainer.dataset.initCategory || 'ALL').toUpperCase();
-        const initCategories =
-            rawInitCat && rawInitCat !== 'ALL'
-                ? rawInitCat
-                      .split(',')
-                      .map((c) => c.trim())
-                      .filter((c) => validParts.includes(c))
-                : [];
+        const sheetsChip = document.querySelector('[data-filter-toggle="hasSheets"]');
+        const init = songsContainer.dataset;
+        const genre = (init.initGenre || '').trim().toUpperCase();
+        const status = (init.initStatus || '').trim().toUpperCase();
+        const sort = (init.initSort || '').trim().toLowerCase();
+        const parts = (init.initCategory || '').toUpperCase().split(',').map((part) => part.trim());
+
+        function canonicalParts(selected) {
+            return validParts.filter((part) => selected.includes(part));
+        }
 
         const state = {
-            q: (songsContainer.dataset.initQ || '').trim(),
-            genre: (songsContainer.dataset.initGenre || 'ALL').toUpperCase(),
-            categories: initCategories,
-            status: songsContainer.dataset.initStatus || 'ALL',
-            hasSheets: songsContainer.dataset.initHasSheets === '1',
-            setlistOnly: songsContainer.dataset.initSetlist === '1',
-            sort: songsContainer.dataset.initSort || 'number',
+            q: (init.initQ || '').trim(),
+            genre: ['KPOP', 'JPOP', 'POP', 'OTHER', 'UNSET'].includes(genre) ? genre : 'ALL',
+            categories: canonicalParts(parts),
+            status: ['READY', 'PRACTICING', 'PLANNED'].includes(status) ? status : 'ALL',
+            hasSheets: Boolean(sheetsChip) && init.initHasSheets === '1',
+            setlistOnly: init.initSetlist === '1',
+            sort: ['number', 'title', 'artist', 'updated'].includes(sort) ? sort : 'number',
         };
-        const isServerFiltered = songsContainer.dataset.serverFiltered === '1';
+        const isServerFiltered = init.serverFiltered === '1';
+        const initialServerQ = isServerFiltered ? state.q.toLowerCase() : '';
+        let searchTimer = null;
 
         // Restore view mode
         const savedView = localStorage.getItem('pb_playlist_view') || 'list';
@@ -201,12 +205,11 @@
             document.querySelectorAll('[data-filter-status]').forEach((chip) => {
                 chip.classList.toggle('active', chip.dataset.filterStatus === state.status);
             });
-            const sheetsChip = document.querySelector('[data-filter-toggle="hasSheets"]');
             if (sheetsChip) sheetsChip.classList.toggle('active', state.hasSheets);
             const setlistChip = document.querySelector('[data-filter-toggle="setlistOnly"]');
             if (setlistChip) setlistChip.classList.toggle('active', state.setlistOnly);
 
-            if (searchInput && searchInput.value !== state.q) {
+            if (searchInput && searchInput.value.trim() !== state.q) {
                 searchInput.value = state.q;
             }
             if (searchClear) {
@@ -219,22 +222,23 @@
 
         function sortItems() {
             const items = Array.from(songsContainer.querySelectorAll('.song-item'));
+            const byTitle = (a, b) => (a.dataset.title || '').localeCompare(b.dataset.title || '', 'ko');
             items.sort((a, b) => {
+                const byId = Number(a.dataset.songId || 0) - Number(b.dataset.songId || 0);
                 if (state.sort === 'title') {
-                    return (a.dataset.title || '').localeCompare(b.dataset.title || '', 'ko');
+                    return byTitle(a, b) || byId;
                 }
                 if (state.sort === 'artist') {
                     const cmp = (a.dataset.artist || '').localeCompare(b.dataset.artist || '', 'ko');
-                    return cmp !== 0 ? cmp : (a.dataset.title || '').localeCompare(b.dataset.title || '', 'ko');
+                    return cmp || byTitle(a, b) || byId;
                 }
                 if (state.sort === 'updated') {
-                    return Number(b.dataset.updated || 0) - Number(a.dataset.updated || 0);
+                    return Number(b.dataset.updated || 0) - Number(a.dataset.updated || 0) || byId;
                 }
                 // default: number ascending (nulls last)
-                const numA = a.dataset.number ? Number(a.dataset.number) : Number.MAX_SAFE_INTEGER;
-                const numB = b.dataset.number ? Number(b.dataset.number) : Number.MAX_SAFE_INTEGER;
-                if (numA !== numB) return numA - numB;
-                return (a.dataset.title || '').localeCompare(b.dataset.title || '', 'ko');
+                const numA = a.dataset.number !== '' ? Number(a.dataset.number) : Infinity;
+                const numB = b.dataset.number !== '' ? Number(b.dataset.number) : Infinity;
+                return numA - numB || byTitle(a, b) || byId;
             });
             const frag = document.createDocumentFragment();
             items.forEach((item) => frag.appendChild(item));
@@ -256,7 +260,7 @@
             return itemGenre === selectedGenre;
         }
 
-        function buildQueryString() {
+        function playlistUrl() {
             const params = new URLSearchParams();
             if (state.q) params.set('q', state.q);
             if (state.genre && state.genre !== 'ALL') params.set('genre', state.genre);
@@ -265,10 +269,14 @@
             if (state.hasSheets) params.set('has_sheets', '1');
             if (state.setlistOnly) params.set('setlist', '1');
             if (state.sort !== 'number') params.set('sort', state.sort);
-            return params.toString();
+            const qs = params.toString();
+            const { pathname, hash } = window.location;
+            return pathname + (qs ? '?' + qs : '') + hash;
         }
 
         function applyFilters() {
+            // A pending search needs rows outside this page, even if the sort changes.
+            if (searchTimer !== null) return;
             syncChipUI();
             const query = state.q.toLowerCase();
             const items = songsContainer.querySelectorAll('.song-item');
@@ -303,15 +311,24 @@
             }
 
             // Sync URL query params cleanly
-            const qs = buildQueryString();
-            const newUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
-            window.history.replaceState(null, '', newUrl);
+            const newUrl = playlistUrl();
+            const { pathname, search, hash } = window.location;
+            if (newUrl !== pathname + search + hash) {
+                window.history.replaceState(null, '', newUrl);
+            }
+        }
+
+        function cancelSearchReload() {
+            if (searchTimer !== null) {
+                clearTimeout(searchTimer);
+                searchTimer = null;
+            }
         }
 
         function applyOrReloadFilters() {
+            cancelSearchReload();
             if (isServerFiltered) {
-                const qs = buildQueryString();
-                window.location.href = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+                window.location.href = playlistUrl();
                 return;
             }
             applyFilters();
@@ -321,8 +338,21 @@
 
         if (searchInput) {
             searchInput.addEventListener('input', () => {
+                cancelSearchReload();
                 state.q = searchInput.value.trim();
+                // Only refinements of the original server query are complete in the DOM.
+                if (initialServerQ && !state.q.toLowerCase().includes(initialServerQ)) {
+                    searchTimer = setTimeout(applyOrReloadFilters, 300);
+                    syncChipUI();
+                    return;
+                }
                 applyFilters();
+            });
+            searchInput.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' && !event.isComposing && searchTimer !== null) {
+                    event.preventDefault();
+                    applyOrReloadFilters();
+                }
             });
         }
 
@@ -333,7 +363,8 @@
                     searchInput.value = '';
                     searchInput.focus();
                 }
-                applyFilters();
+                if (initialServerQ) applyOrReloadFilters();
+                else applyFilters();
             });
         }
 
@@ -360,7 +391,7 @@
                 } else if (state.categories.includes(val)) {
                     state.categories = state.categories.filter((c) => c !== val);
                 } else {
-                    state.categories = [...state.categories, val];
+                    state.categories = canonicalParts([...state.categories, val]);
                 }
                 applyOrReloadFilters();
             });
@@ -382,16 +413,21 @@
             });
         });
 
+        function clearFilters() {
+            state.q = '';
+            state.genre = 'ALL';
+            state.categories = [];
+            state.status = 'ALL';
+            state.hasSheets = false;
+            state.setlistOnly = false;
+        }
+
         // Stat card quick filters
         document.querySelectorAll('[data-stat-shortcut]').forEach((card) => {
             card.addEventListener('click', () => {
                 const action = card.dataset.statShortcut;
-                state.genre = 'ALL';
-                state.categories = [];
-                state.status = 'ALL';
-                state.hasSheets = false;
-                state.setlistOnly = false;
-                if (action === 'sheets') state.hasSheets = true;
+                clearFilters();
+                if (action === 'sheets' && sheetsChip) state.hasSheets = true;
                 if (action === 'ready') state.status = 'READY';
                 if (action === 'setlist') state.setlistOnly = true;
                 applyOrReloadFilters();
@@ -400,19 +436,10 @@
 
         if (resetFiltersBtn) {
             resetFiltersBtn.addEventListener('click', () => {
-                state.q = '';
-                state.genre = 'ALL';
-                state.categories = [];
-                state.status = 'ALL';
-                state.hasSheets = false;
-                state.setlistOnly = false;
+                clearFilters();
                 state.sort = 'number';
-                if (isServerFiltered) {
-                    window.location.href = window.location.pathname;
-                    return;
-                }
-                sortItems();
-                applyFilters();
+                if (!isServerFiltered) sortItems();
+                applyOrReloadFilters();
             });
         }
 

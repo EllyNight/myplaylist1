@@ -1,8 +1,13 @@
 import io
 import json
+import shutil
+import subprocess
 import tempfile
 import urllib.error
-
+from datetime import timedelta
+from html.parser import HTMLParser
+from pathlib import Path
+from unittest import skipUnless
 from unittest.mock import MagicMock, patch
 
 from django.conf import settings
@@ -14,6 +19,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from playlist.models import MAX_SHEET_FILE_SIZE, OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest, validate_sheet_file
 from playlist.services.chzzk import check_chzzk_live, get_live_state, invalidate_chzzk_cache
@@ -1910,3 +1916,515 @@ class PlaylistAppTests(TestCase):
             self.assertNotIn('SECRET_TOKEN_XYZ', ctx.exception.message)
             self.assertNotIn('/home/user/secret', ctx.exception.message)
         cache.clear()
+
+
+class PlaylistMarkup(HTMLParser):
+    """Capture the rendered controls and song attributes for SSR and Node tests."""
+
+    def __init__(self, response):
+        super().__init__()
+        self.controls = {}
+        self.buttons = []
+        self.rows = []
+        self.selected = []
+        self.in_sort = False
+        self.feed(response.content.decode())
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        element_id = attrs.get('id')
+        if element_id in {
+            'songs-container', 'playlist-search', 'search-clear-btn', 'playlist-sort',
+            'visible-count', 'playlist-empty', 'reset-filters-btn',
+        }:
+            self.controls[element_id] = attrs
+        if tag == 'select':
+            self.in_sort = element_id == 'playlist-sort'
+        if tag == 'option' and self.in_sort and 'selected' in attrs:
+            self.selected.append(attrs['value'])
+        if tag == 'button' and any(k.startswith(('data-filter-', 'data-stat-')) for k in attrs):
+            self.buttons.append(attrs)
+        if tag == 'article' and 'song-item' in attrs['class'].split():
+            self.rows.append(attrs)
+
+    def handle_endtag(self, tag):
+        if tag == 'select':
+            self.in_sort = False
+
+    def active(self, group):
+        key = 'data-filter-' + group
+        return [b[key] for b in self.buttons if key in b and 'active' in b['class'].split()]
+
+    def visible(self, element_id):
+        return 'visible' in self.controls[element_id]['class'].split()
+
+
+class PlaylistFilterTests(TestCase):
+    filters = {
+        'genre': 'KPOP', 'category': 'PIANO,VOCAL', 'status': 'READY',
+        'has_sheets': '1', 'setlist': '1',
+    }
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.viewer = User.objects.create_user('viewer')
+        cls.viewer.profile.is_sheet_approved = True
+        cls.viewer.profile.save()
+        cls.staff = User.objects.create_user('editor', is_staff=True)
+        cls.unapproved = User.objects.create_user('unapproved')
+        cls.url = reverse('playlist:song_list')
+        now = timezone.now().replace(microsecond=0)
+
+        def song(sheets=1, age=0, **changes):
+            fields = dict(title='Track Extra', artist='Band Extra', genre='KPOP',
+                          category='PIANO_VOCAL', status='READY', is_setlist=True)
+            item = Song.objects.create(**{**fields, **changes})
+            Song.objects.filter(pk=item.pk).update(updated_at=now - timedelta(days=age))
+            for index in range(sheets):
+                SheetMusic.objects.create(song=item, file=f'sheets/{index}.pdf')
+            return item
+
+        cls.zero = song(title='Track Zulu', artist='Band Able', number=0, sheets=2, age=3)
+        cls.blank = song(title='Track Bravo', artist='Band Able', category='ALL', age=1)
+        cls.first = song(title='Track Alpha', artist='Band Zulu', number=8, age=2)
+        cls.second = song(title='Track Alpha', artist='Band Zulu', number=8, age=2)
+        # Each extra row fails just one requirement of the combined filter.
+        cls.unset = song(genre='')
+        song(category='BAND_VOCAL')
+        song(category='BOTH')
+        song(status='PLANNED')
+        cls.sheetless = song(sheets=0)
+        song(is_setlist=False)
+        song(title='Other', artist='Solo')
+
+    def test_composite_search_order_and_rendered_state(self):
+        self.client.force_login(self.viewer)
+        orders = {
+            'number': [self.zero, self.first, self.second, self.blank],
+            'title': [self.first, self.second, self.blank, self.zero],
+            'artist': [self.blank, self.zero, self.first, self.second],
+            'updated': [self.blank, self.first, self.second, self.zero],
+        }
+        for query in ('tRaCk', 'BAND'):
+            for sort, expected in orders.items():
+                with self.subTest(q=query, sort=sort):
+                    response = self.client.get(self.url, {
+                        **self.filters, 'category': ' vocal, PIANO,invalid, vocal ',
+                        'q': f' {query} ', 'sort': sort,
+                    })
+                    self.assertEqual(list(response.context['songs']), expected)
+                    self.assertTrue(response.context['server_filtered'])
+                    self.assertEqual(response.context['initial_category_parts'], ['PIANO', 'VOCAL'])
+                    self.assertEqual(response.context['initial_filters'], {
+                        **self.filters, 'q': query, 'sort': sort, 'has_sheets': True, 'setlist': True,
+                    })
+                    page = PlaylistMarkup(response)
+                    self.assertEqual(page.active('genre'), ['KPOP'])
+                    self.assertEqual(page.active('category'), ['PIANO', 'VOCAL'])
+                    self.assertEqual(page.active('status'), ['READY'])
+                    self.assertEqual(page.active('toggle'), ['hasSheets', 'setlistOnly'])
+                    self.assertEqual(page.selected, [sort])
+                    self.assertEqual(page.controls['playlist-search']['value'], query)
+                    self.assertTrue(page.visible('search-clear-btn'))
+                    self.assertFalse(page.visible('playlist-empty'))
+                    container = page.controls['songs-container']
+                    self.assertEqual(container['data-server-filtered'], '1')
+                    for key, value in dict(self.filters, q=query, sort=sort).items():
+                        self.assertEqual(container['data-init-' + key.replace('_', '-')], value)
+                    self.assertEqual([int(r['data-song-id']) for r in page.rows], [s.pk for s in expected])
+                    self.assertEqual([r['data-number'] for r in page.rows],
+                                     [str(s.number) if s.number is not None else '' for s in expected])
+                    self.assertContains(response, '#000', count=1)
+
+    def test_unset_and_empty_search(self):
+        self.client.force_login(self.viewer)
+        for query, expected in [('band', [self.unset]), ('no & "match"', [])]:
+            with self.subTest(q=query):
+                response = self.client.get(self.url, {**self.filters, 'genre': ' unset ', 'q': query})
+                self.assertEqual(list(response.context['songs']), expected)
+                page = PlaylistMarkup(response)
+                self.assertEqual(page.active('genre'), ['UNSET'])
+                self.assertEqual(page.controls['songs-container']['data-init-q'], query)
+                self.assertEqual(page.visible('playlist-empty'), not expected)
+                self.assertTrue(page.visible('search-clear-btn'))
+
+    def test_category_normalization_and_exact_matching_codes(self):
+        for code in Song.Category.values:
+            Song.objects.create(category=code, title='Part test', artist='Test')
+        piano = {'PIANO', 'BOTH', 'PIANO_VOCAL', 'ALL'}
+        for raw, normalized, codes in [
+            ('VOCAL,PIANO', 'PIANO,VOCAL', {'PIANO_VOCAL', 'ALL'}),
+            ('PIANO,PIANO', 'PIANO', piano),
+            ('PIANO,INVALID', 'PIANO', piano),
+            (' band, ,piano ', 'PIANO,BAND', {'BOTH', 'ALL'}),
+            ('VOCAL,BAND', 'BAND,VOCAL', {'BAND_VOCAL', 'ALL'}),
+            (' vocal,band,piano ', 'PIANO,BAND,VOCAL', {'ALL'}),
+            ('INVALID', 'ALL', set(Song.Category.values)),
+        ]:
+            with self.subTest(category=raw):
+                response = self.client.get(self.url, {'category': raw})
+                parts = normalized.split(',') if normalized != 'ALL' else []
+                self.assertEqual(response.context['initial_category_parts'], parts)
+                self.assertEqual(response.context['initial_filters']['category'], normalized)
+                self.assertEqual(response.context['server_filtered'], bool(parts))
+                self.assertEqual({s.category for s in response.context['songs']}, codes)
+                self.assertEqual(PlaylistMarkup(response).active('category'), parts or ['ALL'])
+
+    def test_invalid_filters_and_sort_only_leave_complete_playlist(self):
+        invalid = dict(genre='INVALID', category='INVALID', status='INVALID', q='  ',
+                       setlist='yes', has_sheets='1')
+        for raw, sort in [('INVALID', 'number'), ('TITLE', 'title'), ('  ', 'number'), (' Artist ', 'artist')]:
+            with self.subTest(sort=raw):
+                response = self.client.get(self.url, dict(invalid, sort=raw))
+                self.assertFalse(response.context['server_filtered'])
+                self.assertEqual(response.context['initial_filters'], {
+                    'q': '', 'genre': 'ALL', 'category': 'ALL', 'status': 'ALL',
+                    'sort': sort, 'has_sheets': False, 'setlist': False,
+                })
+                songs = list(response.context['songs'])
+                self.assertCountEqual(songs, Song.objects.all())
+                if sort == 'title':
+                    self.assertEqual(songs, list(Song.objects.order_by('title', 'id')))
+                page = PlaylistMarkup(response)
+                self.assertEqual(page.controls['songs-container']['data-server-filtered'], '0')
+                self.assertEqual(page.active('genre'), ['ALL'])
+                self.assertEqual(page.active('category'), ['ALL'])
+                self.assertEqual(page.active('status'), [])
+                self.assertEqual(page.active('toggle'), [])
+                self.assertEqual(page.selected, [sort])
+                self.assertFalse(page.visible('search-clear-btn'))
+                self.assertFalse(page.visible('playlist-empty'))
+
+    def test_sheet_filter_permissions_counts_and_combined_results(self):
+        for user, allowed in [(None, False), (self.unapproved, False), (self.viewer, True), (self.staff, True)]:
+            with self.subTest(user=user):
+                if user:
+                    self.client.force_login(user)
+                single = self.client.get(self.url, {'has_sheets': '1'})
+                self.assertEqual(single.context['server_filtered'], allowed)
+                self.assertEqual(len(single.context['songs']), Song.objects.count() - int(allowed))
+                response = self.client.get(self.url, dict(self.filters, q='track'))
+                expected = [self.zero, self.first, self.second, self.blank]
+                if not allowed:
+                    expected.append(self.sheetless)
+                songs = list(response.context['songs'])
+                self.assertEqual(songs, expected)
+                self.assertEqual(response.context['initial_filters']['has_sheets'], allowed)
+                self.assertEqual(response.context['can_edit_playlist'], user == self.staff)
+                page = PlaylistMarkup(response)
+                self.assertEqual(len(page.rows), len(expected))
+                if allowed:
+                    self.assertEqual([song.sheet_count for song in songs], [2, 1, 1, 1])
+                    self.assertEqual([r['data-sheets'] for r in page.rows], ['2', '1', '1', '1'])
+                    self.assertIn('hasSheets', page.active('toggle'))
+                else:
+                    for marker in ('data-init-has-sheets', 'data-sheets=', 'data-filter-toggle="hasSheets"',
+                                   'data-stat-shortcut="sheets"'):
+                        self.assertNotContains(response, marker)
+
+    @skipUnless(shutil.which('node'), 'Node.js is unavailable')
+    def test_app_js_playlist_interactions(self):
+        def render(params):
+            response = self.client.get(self.url, params)
+            page = PlaylistMarkup(response)
+            return dict(controls=page.controls, buttons=page.buttons, rows=page.rows,
+                        url=response.wsgi_request.get_full_path())
+
+        pages = {'anonymous': render({'has_sheets': '1'})}
+        self.client.force_login(self.viewer)
+        pages.update(
+            full=render({}),
+            genre=render({'genre': 'KPOP'}),
+            search=render({'q': 'Track', **self.filters, 'sort': 'artist'}),
+            ids=[item.pk for item in (self.zero, self.blank, self.first, self.second, self.unset)],
+        )
+        script = Path(__file__).parent / 'static' / 'playlist' / 'js' / 'app.js'
+        result = subprocess.run(
+            ['node', '-e', PLAYLIST_JS_TESTS, str(script)],
+            input=json.dumps(pages), capture_output=True, encoding='utf-8', timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+PLAYLIST_JS_TESTS = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const app = fs.readFileSync(process.argv[1], 'utf8');
+const pages = JSON.parse(fs.readFileSync(0, 'utf8'));
+const [zero, blank, first, second, unset] = pages.ids;
+
+function element(attrs) {
+    const dataset = {};
+    for (const [key, value] of Object.entries(attrs)) {
+        if (key.startsWith('data-')) {
+            dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+        }
+    }
+    const classes = new Set((attrs.class || '').split(/\s+/));
+    const handlers = {};
+    return {
+        attrs, dataset, value: attrs.value || '',
+        classList: {
+            toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+            contains(name) { return classes.has(name); },
+        },
+        focus() {},
+        addEventListener(type, fn) { handlers[type] = fn; },
+        fire(type, props = {}) { handlers[type]({ target: this, preventDefault() {}, ...props }); },
+    };
+}
+
+function mount(page, overrides = {}, url = page.url) {
+    const controls = Object.fromEntries(
+        Object.entries(page.controls).map(([id, attrs]) => [id, element(attrs)])
+    );
+    const buttons = page.buttons.map(element);
+    const list = controls['songs-container'];
+    const search = controls['playlist-search'];
+    const sort = controls['playlist-sort'];
+    Object.assign(list.dataset, overrides);
+    let rows = page.rows.map(element);
+    list.querySelectorAll = selector => selector === '.song-item' ? rows.slice() : [];
+    list.appendChild = fragment => { rows = fragment.children; };
+    const document = {
+        getElementById(id) { return controls[id] || null; },
+        querySelectorAll(selector) {
+            const match = selector.match(/^\[(data-[\w-]+)(?:="([^"]+)")?\]$/);
+            if (!match) return [];
+            const [, key, value] = match;
+            return buttons.filter(b => key in b.attrs && (!value || b.attrs[key] === value));
+        },
+        querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
+        createDocumentFragment() {
+            return { children: [], appendChild(row) { this.children.push(row); } };
+        },
+        addEventListener() {},
+    };
+
+    const writes = [];
+    const navigations = [];
+    let current = new URL(url, 'https://playlist.test');
+    const location = {
+        get pathname() { return current.pathname; },
+        get search() { return current.search; },
+        get hash() { return current.hash; },
+        set href(target) { navigations.push(target); },
+    };
+    const history = {
+        replaceState(_, title, target) {
+            writes.push(target);
+            current = new URL(target, current);
+        },
+    };
+    const timers = new Map();
+    let sequence = 0;
+    const window = { location, history };
+    vm.runInNewContext(app, {
+        window, document, URLSearchParams,
+        localStorage: { getItem() { return null; }, setItem() {} },
+        setTimeout(fn, delay) {
+            timers.set(++sequence, { fn, delay });
+            return sequence;
+        },
+        clearTimeout(id) { timers.delete(id); },
+    }, { filename: 'app.js' });
+
+    return {
+        controls, search, writes, navigations, timers, window,
+        url() { return current.pathname + current.search + current.hash; },
+        input(value) { search.value = value; search.fire('input'); },
+        click(id) { controls[id].fire('click'); },
+        button(key, value) { buttons.find(b => b.dataset[key] === value).fire('click'); },
+        sort(value) {
+            // Reverse ties before each sort so stable sorting alone cannot pass.
+            rows.reverse();
+            sort.value = value;
+            sort.fire('change');
+        },
+        visible() {
+            const ids = rows.filter(r => !r.classList.contains('hidden-by-filter'))
+                .map(r => Number(r.dataset.songId));
+            assert.equal(Number(controls['visible-count'].textContent), ids.length);
+            assert.equal(controls['playlist-empty'].classList.contains('visible'), ids.length === 0);
+            return ids;
+        },
+        flushSearch() {
+            assert.equal(timers.size, 1);
+            const [[id, timer]] = timers;
+            assert.equal(timer.delay, 300);
+            timers.delete(id);
+            timer.fn();
+        },
+        expectNavigation(target) {
+            assert.deepEqual(navigations, [target]);
+            assert.equal(timers.size, 0);
+        },
+    };
+}
+
+const filters = 'genre=KPOP&category=PIANO%2CVOCAL&status=READY&has_sheets=1&setlist=1';
+const sorted = filters + '&sort=artist';
+function combine(p) {
+    p.button('filterCategory', 'VOCAL');
+    p.button('filterCategory', 'PIANO');
+    p.button('filterToggle', 'setlistOnly');
+    p.button('filterToggle', 'hasSheets');
+    p.button('filterStatus', 'READY');
+    p.button('filterGenre', 'KPOP');
+    p.input('track');
+}
+
+{
+    const p = mount(pages.full, {}, '/#songs');
+    assert.deepEqual(p.writes, []);
+    combine(p);
+    const base = '/?q=track&' + filters;
+    assert.equal(p.url(), base + '#songs');
+    for (const [sort, ids] of Object.entries({
+        title: [first, second, blank, zero],
+        artist: [blank, zero, first, second],
+        updated: [blank, first, second, zero],
+        number: [zero, first, second, blank],
+    })) {
+        p.sort(sort);
+        assert.deepEqual(p.visible(), ids);
+        assert.equal(p.url(), base + (sort === 'number' ? '' : '&sort=' + sort) + '#songs');
+    }
+    const count = p.writes.length;
+    p.window.__applyPlaylistFilters();
+    p.input('track');
+    assert.equal(p.writes.length, count);
+    p.input('band able');
+    assert.deepEqual(p.visible(), [zero, blank]);
+    assert.equal(p.url(), '/?q=band+able&' + filters + '#songs');
+    p.input('no matches');
+    assert.deepEqual(p.visible(), []);
+    p.click('search-clear-btn');
+    assert.equal(p.url(), '/?' + filters + '#songs');
+    assert.equal(p.visible().length, 5);
+    p.button('filterGenre', 'UNSET');
+    assert.deepEqual(p.visible(), [unset]);
+    p.button('filterCategory', 'BAND');
+    assert.equal(p.url(), '/?genre=UNSET&category=PIANO%2CBAND%2CVOCAL&status=READY&has_sheets=1&setlist=1#songs');
+    assert.deepEqual(p.visible(), []);
+    p.button('filterCategory', 'BAND');
+    assert.deepEqual(p.visible(), [unset]);
+    p.sort('artist');
+    p.click('reset-filters-btn');
+    assert.equal(p.url(), '/#songs');
+    assert.equal(p.visible().length, pages.full.rows.length);
+    assert.equal(p.visible()[0], zero);
+    assert.deepEqual(p.navigations, []);
+    assert.equal(p.timers.size, 0);
+}
+
+{
+    const p = mount(pages.full, {
+        initGenre: 'INVALID', initCategory: 'INVALID', initStatus: 'INVALID', initSort: 'bad',
+    }, '/?genre=INVALID&status=INVALID&category=INVALID&sort=bad');
+    assert.equal(p.visible().length, pages.full.rows.length);
+    assert.deepEqual(p.writes, ['/']);
+    assert.equal(p.controls['playlist-sort'].value, 'number');
+    const normalized = mount(pages.full, {
+        initGenre: ' kpop ', initCategory: 'vocal,PIANO,vocal,INVALID',
+        initStatus: 'ready', initSort: 'TITLE',
+    });
+    assert.equal(normalized.url(), '/?genre=KPOP&category=PIANO%2CVOCAL&status=READY&sort=title');
+    const anon = mount(pages.anonymous, { initHasSheets: '1' });
+    assert.deepEqual(anon.writes, ['/']);
+    assert.equal(anon.visible().length, pages.full.rows.length);
+    anon.input('band');
+    anon.button('filterGenre', 'KPOP');
+    assert.equal(anon.url(), '/?q=band&genre=KPOP');
+    assert.ok(anon.writes.every(url => !url.includes('has_sheets')));
+}
+
+{
+    // A server restriction on genre alone still allows arbitrary local searches.
+    const p = mount(pages.genre);
+    p.input('alpha');
+    assert.deepEqual(p.visible(), [first, second]);
+    p.input('Solo');
+    assert.equal(p.visible().length, 1);
+    p.click('search-clear-btn');
+    assert.equal(p.visible().length, pages.genre.rows.length);
+    assert.equal(p.url(), '/?genre=KPOP');
+    assert.equal(p.timers.size, 0);
+    assert.deepEqual(p.navigations, []);
+}
+
+{
+    const p = mount(pages.search);
+    assert.deepEqual(p.writes, []);
+    assert.equal(p.url(), '/?q=Track&' + sorted);
+    p.input('Tr');
+    assert.equal(p.timers.size, 1);
+    p.input('track alpha');
+    p.search.fire('keydown', { key: 'Enter' });
+    assert.equal(p.timers.size, 0);
+    assert.deepEqual(p.navigations, []);
+    assert.deepEqual(p.visible(), [first, second]);
+    assert.equal(p.url(), '/?q=track+alpha&' + sorted);
+    p.click('search-clear-btn');
+    p.expectNavigation('/?' + sorted);
+}
+
+for (const [query, prefix] of [['Tr', 'q=Tr&'], ['', ''], ['new & different', 'q=new+%26+different&']]) {
+    const p = mount(pages.search);
+    p.input('Tra');
+    p.input(query);
+    assert.deepEqual(p.navigations, []);
+    assert.deepEqual(p.writes, []);
+    p.flushSearch();
+    p.expectNavigation('/?' + prefix + sorted);
+}
+
+{
+    const p = mount(pages.search);
+    p.input('Other');
+    p.sort('updated');
+    assert.deepEqual(p.writes, []);
+    p.search.fire('keydown', { key: 'Enter' });
+    p.expectNavigation('/?q=Other&' + filters + '&sort=updated');
+}
+
+for (const [action, target] of [
+    [p => p.click('reset-filters-btn'), '/'],
+    [p => p.click('search-clear-btn'), '/?' + sorted],
+    [p => p.button('filterCategory', 'VOCAL'),
+        '/?q=Tr&genre=KPOP&category=PIANO&status=READY&has_sheets=1&setlist=1&sort=artist'],
+    [p => p.button('filterGenre', 'JPOP'), '/?q=Tr&' + sorted.replace('KPOP', 'JPOP')],
+    [p => p.button('filterStatus', 'READY'), '/?q=Tr&' + sorted.replace('status=READY&', '')],
+    [p => p.button('filterToggle', 'hasSheets'), '/?q=Tr&' + sorted.replace('has_sheets=1&', '')],
+    [p => p.button('filterToggle', 'setlistOnly'), '/?q=Tr&' + sorted.replace('setlist=1&', '')],
+]) {
+    const p = mount(pages.search);
+    p.input('Tr');
+    action(p);
+    p.expectNavigation(target);
+}
+
+for (const [shortcut, param, field, value] of [
+    ['all', '', null, null],
+    ['sheets', 'has_sheets=1&', 'data-sheets', '0'],
+    ['ready', 'status=READY&', 'data-status', 'PLANNED'],
+    ['setlist', 'setlist=1&', 'data-setlist', '0'],
+]) {
+    const p = mount(pages.full);
+    combine(p);
+    p.sort('artist');
+    p.button('statShortcut', shortcut);
+    const target = '/?' + param + 'sort=artist';
+    assert.equal(p.url(), target);
+    assert.equal(p.search.value, '');
+    assert.ok(!p.controls['search-clear-btn'].classList.contains('visible'));
+    const expected = pages.full.rows.filter(row => !field || row[field] !== value);
+    assert.deepEqual(new Set(p.visible()), new Set(expected.map(row => Number(row['data-song-id']))));
+    assert.deepEqual(p.navigations, []);
+    const server = mount(pages.search);
+    server.input('Tr');
+    server.button('statShortcut', shortcut);
+    server.expectNavigation(target);
+}
+"""

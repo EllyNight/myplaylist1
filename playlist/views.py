@@ -286,16 +286,20 @@ def song_list(request):
     songs = Song.objects.annotate(sheet_count=Count('sheets')) if allow_sheets else Song.objects.all()
 
     q = request.GET.get('q', '').strip()
-    genre = request.GET.get('genre', 'ALL').strip().upper() or 'ALL'
-    category = request.GET.get('category', 'ALL').strip().upper() or 'ALL'
-    status = request.GET.get('status', 'ALL').strip().upper() or 'ALL'
+    genre = request.GET.get('genre', '').strip().upper()
+    if genre != 'UNSET' and genre not in Song.Genre.values:
+        genre = 'ALL'
+    parts = {part.strip() for part in request.GET.get('category', '').upper().split(',')}
+    requested_parts = [part for part, _ in Song.PART_CHOICES if part in parts]
+    category = ','.join(requested_parts) or 'ALL'
+    status = request.GET.get('status', '').strip().upper()
+    if status not in Song.Status.values:
+        status = 'ALL'
     has_sheets = allow_sheets and (request.GET.get('has_sheets', '') == '1')
     setlist = request.GET.get('setlist', '') == '1'
-    sort = request.GET.get('sort', 'number').strip() or 'number'
-
-    valid_genres = set(dict(Song.Genre.choices).keys())
-    if genre != 'ALL' and genre != 'UNSET' and genre not in valid_genres:
-        genre = 'ALL'
+    sort = request.GET.get('sort', '').strip().lower() or 'number'
+    if sort not in ('number', 'title', 'artist', 'updated'):
+        sort = 'number'
 
     has_active_filter = bool(
         q or genre != 'ALL' or category != 'ALL' or status != 'ALL' or has_sheets or setlist
@@ -305,19 +309,16 @@ def song_list(request):
         songs = songs.filter(Q(title__icontains=q) | Q(artist__icontains=q))
     if genre == 'UNSET':
         songs = songs.filter(genre='')
-    elif genre in valid_genres:
+    elif genre != 'ALL':
         songs = songs.filter(genre=genre)
-    if category != 'ALL':
-        requested_parts = [p.strip() for p in category.split(',') if p.strip() in ('PIANO', 'BAND', 'VOCAL')]
-        if requested_parts:
-            matching_codes = [
-                code
-                for code, parts in Song.CATEGORY_PARTS_MAP.items()
-                if all(part in parts for part in requested_parts)
-            ]
-            songs = songs.filter(category__in=matching_codes)
-    valid_statuses = set(dict(Song.Status.choices).keys())
-    if status in valid_statuses:
+    if requested_parts:
+        matching_codes = [
+            code
+            for code, category_parts in Song.CATEGORY_PARTS_MAP.items()
+            if all(part in category_parts for part in requested_parts)
+        ]
+        songs = songs.filter(category__in=matching_codes)
+    if status != 'ALL':
         songs = songs.filter(status=status)
     if has_sheets:
         songs = songs.filter(sheet_count__gt=0)
@@ -331,13 +332,13 @@ def song_list(request):
     elif sort == 'updated':
         songs = songs.order_by('-updated_at', 'id')
     else:
-        sort = 'number'
         songs = songs.order_by(F('number').asc(nulls_last=True), 'title', 'id')
 
     context = {
         'songs': songs,
         'stats': _get_playlist_stats(include_sheets=allow_sheets),
         'server_filtered': has_active_filter,
+        'initial_category_parts': requested_parts,
         'initial_filters': {
             'q': q,
             'genre': genre,
