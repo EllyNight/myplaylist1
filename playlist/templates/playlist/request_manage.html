@@ -623,14 +623,30 @@
             if (previewCount) {
                 previewCount.textContent = `QUEUE ${pad2(items.length)}`;
             }
-            previewWaiting.innerHTML = items.map((item, idx) => (
-                `<div class="pv-queue-item">` +
-                `<span class="pv-q-idx">${pad2(idx + 1)}</span>` +
-                `<div class="pv-q-body">` +
-                `<div class="pv-q-title">${item.title}</div>` +
-                `<div class="pv-q-req">${item.requester}</div>` +
-                `</div></div>`
-            )).join('');
+            const rows = items.map((item, idx) => {
+                const row = document.createElement('div');
+                row.className = 'pv-queue-item';
+
+                const idxEl = document.createElement('span');
+                idxEl.className = 'pv-q-idx';
+                idxEl.textContent = pad2(idx + 1);
+
+                const body = document.createElement('div');
+                body.className = 'pv-q-body';
+
+                const titleEl = document.createElement('div');
+                titleEl.className = 'pv-q-title';
+                titleEl.textContent = item.title;
+
+                const reqEl = document.createElement('div');
+                reqEl.className = 'pv-q-req';
+                reqEl.textContent = item.requester;
+
+                body.append(titleEl, reqEl);
+                row.append(idxEl, body);
+                return row;
+            });
+            previewWaiting.replaceChildren(...rows);
         }
 
         function updateState(patch) {

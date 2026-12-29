@@ -340,6 +340,9 @@ erDiagram
 - `X_FRAME_OPTIONS = 'SAMEORIGIN'` (인라인 PDF 악보 뷰어 유지를 위해 유지; `check --deploy`의 `security.W019`는 의도된 경고)
 - `SECURE_SSL_REDIRECT = True`, `SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')`
 - `SECURE_HSTS_SECONDS = 31536000`, `SECURE_HSTS_INCLUDE_SUBDOMAINS = True`, `SECURE_HSTS_PRELOAD = True`
+- 기본 시크릿 키(`django-insecure-...` / 템플릿 플레이스홀더)가 남아 있으면 `DEBUG=False` 기동 시 `ImproperlyConfigured`로 즉시 차단됩니다.
+- 추가 하드닝: `SESSION_COOKIE_SAMESITE = 'Lax'`, `CSRF_COOKIE_SAMESITE = 'Lax'`, `SECURE_REFERRER_POLICY = 'same-origin'`, `DATA_UPLOAD_MAX_MEMORY_SIZE = 20MB`, `FILE_UPLOAD_MAX_MEMORY_SIZE = 16MB`, `TRUST_X_FORWARDED_FOR`(기본 `not DEBUG` — 신뢰 프록시가 추가한 우측 유효 IP 사용)
+- 애플리케이션 계층 방어: 악보 업로드 확장자 + 15MB + **매직 바이트 시그니처** 검증, `sheet_file` **`MEDIA_ROOT` 경로 탐색(Path Traversal) 차단 + MIME 화이트리스트 + `X-Content-Type-Options: nosniff`**, `@csrf_exempt` 신청곡 API의 세션 호출 시 **CSRF 강제 검증**, `next` 파라미터 오픈 리다이렉트 차단(`url_has_allowed_host_and_scheme`), OBS 오버레이/미리보기 DOM `textContent` 렌더링(XSS 방어), AI 스캔 예외 메시지 마스킹(내부 경로·시크릿 노출 차단)
 
 ---
 
@@ -382,7 +385,7 @@ python manage.py test playlist -v 2
 | 소요 시간 | `9.882s` (`Ran 27 tests in 9.882s`, exit code `0`) |
 | 외부 API 처리 | **실제 외부 호출 없음 (전부 Mock 처리)** — Gemini(`google.genai.Client`, `scan_song_sheet`)와 치지직(`urllib.request.urlopen`) 모두 `unittest.mock.patch`로 격리 |
 
-[tests.py](playlist/tests.py)는 다음 27개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 28개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -410,6 +413,7 @@ python manage.py test playlist -v 2
 25. 비로그인 곡 신청(오프라인 `403`, 자동 승인 `WAITING` / 수동 승인 `PENDING`, 30초 쿨타임 `429`, 승인 대기열 및 `/api/requests/queue/` 제외) 검증
 26. Django Admin 사용자 추가(`302`, `UNIQUE constraint` 500 방지 및 `UserProfile` 자동 생성), 수정 화면 인라인 표시, 프로필 누락 기존 계정 방어, 일괄 악보 승인 액션 및 `is_staff` 비-슈퍼유저의 Admin 접근 차단(`403`) 검증
 27. 4단계 권한 매트릭스(최고 관리자/하위 관리자/승인 일반 사용자/미승인·비로그인) 뷰·API·UI 노출 통합 검증
+28. 보안 하드닝 통합 테스트(세션 CSRF 강제, 빈 `STREAM_API_KEY` 차단, 비객체 JSON `400`, `sheet_file` 경로 탐색 차단·`nosniff`, 확장자 위조 매직 바이트 거부, `next` 오픈 리다이렉트 방어, `X-Forwarded-For` 레이트 리밋 우회 방어, 오버레이/대시보드 XSS 방어, AI 스캔 예외 메시지 마스킹)
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

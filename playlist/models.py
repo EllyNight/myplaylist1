@@ -15,8 +15,17 @@ MAX_SHEET_FILE_SIZE_MB = 15
 MAX_SHEET_FILE_SIZE = MAX_SHEET_FILE_SIZE_MB * 1024 * 1024
 
 
+_SHEET_MAGIC_CHECKS = {
+    'pdf': lambda h: h.startswith(b'%PDF-'),
+    'png': lambda h: h.startswith(b'\x89PNG\r\n\x1a\n'),
+    'jpg': lambda h: h.startswith(b'\xff\xd8\xff'),
+    'jpeg': lambda h: h.startswith(b'\xff\xd8\xff'),
+    'webp': lambda h: len(h) >= 12 and h[:4] == b'RIFF' and h[8:12] == b'WEBP',
+}
+
+
 def validate_sheet_file(value):
-    """악보 업로드 파일 확장자(대소문자 무관) 및 최대 용량(15MB)을 검증합니다."""
+    """악보 업로드 파일 확장자(대소문자 무관), 최대 용량(15MB) 및 파일 시그니처(매직 바이트)를 검증합니다."""
     if not value:
         return
     ext = os.path.splitext(value.name or '')[1].lower().lstrip('.')
@@ -29,6 +38,22 @@ def validate_sheet_file(value):
         raise ValidationError(
             f'파일 용량은 최대 {MAX_SHEET_FILE_SIZE_MB}MB 이하만 업로드할 수 있습니다.'
         )
+    magic_check = _SHEET_MAGIC_CHECKS.get(ext)
+    if magic_check and hasattr(value, 'read'):
+        pos = None
+        try:
+            if hasattr(value, 'tell'):
+                pos = value.tell()
+            header = value.read(16) or b''
+        finally:
+            if pos is not None and hasattr(value, 'seek'):
+                value.seek(pos)
+            elif hasattr(value, 'seek'):
+                value.seek(0)
+        if not magic_check(header):
+            raise ValidationError(
+                '파일 내용이 확장자와 일치하지 않거나 손상된 악보 파일입니다.'
+            )
 
 
 class Song(models.Model):

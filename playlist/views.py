@@ -1,7 +1,7 @@
 from functools import wraps
 import hmac
+import ipaddress
 import json
-import mimetypes
 import os
 import re
 import time
@@ -14,9 +14,11 @@ from django.core.cache import cache
 from django.db.models import Count, F, Max, Q
 from django.db.utils import OperationalError, ProgrammingError
 from django.http import FileResponse, Http404, JsonResponse
+from django.middleware.csrf import CsrfViewMiddleware
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -34,9 +36,50 @@ _STREAM_KEY_PLACEHOLDERS = {
 }
 
 
-def _is_stream_api_authorized(request):
-    if can_manage_stream(request.user):
-        return True
+_SAFE_SHEET_MIME_MAP = {
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+}
+
+
+def _resolve_safe_media_path(field_file):
+    """MEDIA_ROOT 내부의 실제 파일 경로만 반환하고 경로 탐색(Path Traversal)은 None을 반환합니다."""
+    if not field_file:
+        return None
+    try:
+        raw_path = field_file.path
+    except NotImplementedError:
+        return None
+    if not raw_path:
+        return None
+    media_root = os.path.realpath(str(settings.MEDIA_ROOT))
+    resolved = os.path.realpath(raw_path)
+    try:
+        if os.path.commonpath([media_root, resolved]) != media_root:
+            return None
+    except ValueError:
+        return None
+    if not os.path.isfile(resolved):
+        return None
+    return resolved
+
+
+def _safe_next_url(request, fallback):
+    """동일 호스트의 안전한 next 리다이렉트 URL만 허용합니다."""
+    candidate = (request.POST.get('next') or request.GET.get('next') or '').strip()
+    if candidate and url_has_allowed_host_and_scheme(
+        url=candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return fallback
+
+
+def _is_valid_stream_api_key(request):
     configured_key = (
         getattr(settings, 'STREAM_API_KEY', '')
         or os.environ.get('STREAM_API_KEY')
@@ -48,6 +91,16 @@ def _is_stream_api_authorized(request):
     if not provided_key:
         return False
     return hmac.compare_digest(provided_key, configured_key)
+
+
+def _is_stream_api_authorized(request):
+    if _is_valid_stream_api_key(request):
+        return True
+    if can_manage_stream(request.user):
+        # @csrf_exempt 뷰에서도 세션 인증 호출 시 CSRF 토큰을 반드시 검증합니다.
+        csrf_error = CsrfViewMiddleware(lambda r: None).process_view(request, lambda r: None, (), {})
+        return csrf_error is None
+    return False
 
 
 def _is_ajax(request):
@@ -346,26 +399,20 @@ def sheet_file(request, sheet_id):
         raise Http404()
 
     sheet = get_object_or_404(SheetMusic, pk=sheet_id)
-    if not sheet.file:
+    file_path = _resolve_safe_media_path(sheet.file)
+    if not file_path:
         raise Http404()
 
-    try:
-        file_path = sheet.file.path
-    except NotImplementedError:
-        raise Http404()
-
-    if not os.path.isfile(file_path):
-        raise Http404()
-
-    content_type, _ = mimetypes.guess_type(file_path)
+    content_type = _SAFE_SHEET_MIME_MAP.get(sheet.extension, 'application/octet-stream')
     as_attachment = request.GET.get('download', '') == '1'
     response = FileResponse(
         open(file_path, 'rb'),
         as_attachment=as_attachment,
         filename=sheet.filename,
-        content_type=content_type or 'application/octet-stream',
+        content_type=content_type,
     )
     response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
     return response
 
 
@@ -653,7 +700,7 @@ def sheet_upload(request, pk):
         if _is_ajax(request):
             return JsonResponse({'ok': False, 'error': '업로드할 파일을 선택해 주세요.'}, status=400)
         messages.error(request, '업로드할 악보 파일을 선택해 주세요.')
-        return redirect(request.POST.get('next') or song.get_absolute_url())
+        return redirect(_safe_next_url(request, song.get_absolute_url()))
 
     created, rejected = _save_uploaded_sheets(
         song,
@@ -681,7 +728,7 @@ def sheet_upload(request, pk):
             messages.warning(request, msg)
         else:
             messages.error(request, msg)
-    return redirect(request.POST.get('next') or song.get_absolute_url())
+    return redirect(_safe_next_url(request, song.get_absolute_url()))
 
 
 @ajax_or_login_required
@@ -715,7 +762,7 @@ def sheet_update(request, sheet_id):
             if _is_ajax(request):
                 return JsonResponse({'ok': False, 'error': '순서는 1 이상의 숫자여야 합니다.'}, status=400)
             messages.error(request, '표시 순서는 1 이상의 숫자로 입력해 주세요.')
-            return redirect(request.POST.get('next') or song.get_absolute_url())
+            return redirect(_safe_next_url(request, song.get_absolute_url()))
 
     sheet.save()
     song.save(update_fields=['updated_at'])
@@ -724,7 +771,7 @@ def sheet_update(request, sheet_id):
         return JsonResponse({'ok': True, 'sheet': _serialize_sheet(sheet)})
 
     messages.success(request, f'"{sheet.label}" 악보 정보가 수정되었습니다.')
-    return redirect(request.POST.get('next') or song.get_absolute_url())
+    return redirect(_safe_next_url(request, song.get_absolute_url()))
 
 
 @ajax_or_login_required
@@ -749,7 +796,7 @@ def sheet_delete(request, sheet_id):
         )
 
     messages.success(request, f'"{label}" 악보가 삭제되었습니다.')
-    return redirect(request.POST.get('next') or song.get_absolute_url())
+    return redirect(_safe_next_url(request, song.get_absolute_url()))
 
 
 @ajax_or_login_required
@@ -798,7 +845,7 @@ def sheet_bulk_delete(request, pk):
         )
 
     messages.success(request, f'선택한 악보 {len(deleted_ids)}개가 삭제되었습니다.')
-    return redirect(request.POST.get('next') or song.get_absolute_url())
+    return redirect(_safe_next_url(request, song.get_absolute_url()))
 
 
 # ---------------------------------------------------------------------------
@@ -1186,12 +1233,14 @@ def api_requests_add(request):
             payload = json.loads(request.body.decode('utf-8'))
         except (ValueError, UnicodeDecodeError):
             return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'ok': False, 'error': 'JSON 객체 형식이어야 합니다.'}, status=400)
     else:
         payload = request.POST
 
-    requester = (payload.get('requester') or '').strip()[:100]
-    query = (payload.get('query') or payload.get('song_title') or '').strip()
-    message = (payload.get('message') or '').strip()[:200]
+    requester = str(payload.get('requester') or '').strip()[:100]
+    query = str(payload.get('query') or payload.get('song_title') or '').strip()
+    message = str(payload.get('message') or '').strip()[:200]
 
     if not requester:
         return JsonResponse({'ok': False, 'error': '신청자 닉네임(requester)을 입력해 주세요.'}, status=400)
@@ -1214,11 +1263,29 @@ def api_requests_add(request):
 PUBLIC_REQUEST_COOLDOWN_SECONDS = 30
 
 
+def _normalize_ip(raw):
+    text = (raw or '').strip()
+    if not text:
+        return None
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        return None
+
+
 def _get_client_ip(request):
-    xff = (request.META.get('HTTP_X_FORWARDED_FOR') or '').strip()
-    if xff:
-        return xff.split(',')[0].strip()
-    return (request.META.get('REMOTE_ADDR') or 'unknown').strip()
+    """리버스 프록시 신뢰 설정 시 가장 오른쪽의 유효한 XFF IP(프록시가 추가한 IP)를 사용합니다."""
+    if getattr(settings, 'TRUST_X_FORWARDED_FOR', not settings.DEBUG):
+        real_ip = _normalize_ip(request.META.get('HTTP_X_REAL_IP'))
+        if real_ip:
+            return real_ip
+        xff = (request.META.get('HTTP_X_FORWARDED_FOR') or '').strip()
+        if xff:
+            for part in reversed(xff.split(',')):
+                normalized = _normalize_ip(part)
+                if normalized:
+                    return normalized
+    return _normalize_ip(request.META.get('REMOTE_ADDR')) or 'unknown'
 
 
 @require_POST
@@ -1383,9 +1450,11 @@ def api_request_status(request, req_id):
             payload = json.loads(request.body.decode('utf-8'))
         except (ValueError, UnicodeDecodeError):
             return JsonResponse({'ok': False, 'error': '잘못된 JSON 형식입니다.'}, status=400)
-        new_status = (payload.get('status') or '').strip().upper()
+        if not isinstance(payload, dict):
+            return JsonResponse({'ok': False, 'error': 'JSON 객체 형식이어야 합니다.'}, status=400)
+        new_status = str(payload.get('status') or '').strip().upper()
     else:
-        new_status = (request.POST.get('status') or '').strip().upper()
+        new_status = str(request.POST.get('status') or '').strip().upper()
 
     valid_statuses = dict(SongRequest.Status.choices)
     if new_status not in valid_statuses:

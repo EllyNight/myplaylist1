@@ -1,9 +1,12 @@
 import io
 import json
+import logging
 import os
 import re
 
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 
 _PLACEHOLDER_KEYS = {
@@ -56,7 +59,7 @@ def get_gemini_api_key():
     ).strip()
     if raw_key in _PLACEHOLDER_KEYS:
         raise SheetScanConfigError(
-            'Gemini API 키가 설정되지 않았습니다. 프로젝트 루트의 .env 파일에 gemini-api-key를 입력해 주세요.'
+            'Gemini API 키가 설정되지 않았습니다. 서버 환경 변수 설정을 확인해 주세요.'
         )
     return raw_key
 
@@ -90,11 +93,21 @@ def extract_first_sheet_bytes(song):
         raise SheetScanError('스캔할 PDF 또는 이미지 악보 파일이 등록되어 있지 않습니다.', status_code=400)
 
     try:
-        file_path = sheet.file.path
+        raw_path = sheet.file.path
     except NotImplementedError:
-        file_path = None
+        raw_path = None
 
-    if not file_path or not os.path.exists(file_path):
+    file_path = None
+    if raw_path:
+        media_root = os.path.realpath(str(settings.MEDIA_ROOT))
+        resolved_path = os.path.realpath(raw_path)
+        try:
+            if os.path.commonpath([media_root, resolved_path]) == media_root:
+                file_path = resolved_path
+        except ValueError:
+            file_path = None
+
+    if not file_path or not os.path.isfile(file_path):
         raise SheetScanError('등록된 악보 파일을 서버에서 찾을 수 없습니다.', status_code=404)
 
     if sheet.is_pdf():
@@ -117,7 +130,11 @@ def extract_first_sheet_bytes(song):
         except SheetScanError:
             raise
         except Exception as exc:
-            raise SheetScanError(f'PDF 1페이지 추출에 실패했습니다: {exc}', status_code=500) from exc
+            logger.exception('Failed to extract first page from PDF sheet id=%s', sheet.pk)
+            raise SheetScanError(
+                'PDF 1페이지 추출에 실패했습니다. 파일이 손상되지 않았는지 확인해 주세요.',
+                status_code=500,
+            ) from exc
 
     # 이미지 악보인 경우 원본 바이트와 해당 MIME 타입 그대로 전달
     mime_type = _EXT_TO_MIME.get(sheet.extension, 'image/png')
@@ -125,7 +142,8 @@ def extract_first_sheet_bytes(song):
         with open(file_path, 'rb') as fp:
             return fp.read(), mime_type
     except Exception as exc:
-        raise SheetScanError(f'이미지 악보 파일을 읽지 못했습니다: {exc}', status_code=500) from exc
+        logger.exception('Failed to read image sheet id=%s', sheet.pk)
+        raise SheetScanError('이미지 악보 파일을 읽는 중 오류가 발생했습니다.', status_code=500) from exc
 
 
 def _parse_scan_json(raw_text):
@@ -200,7 +218,11 @@ def scan_sheet_with_gemini(file_bytes, mime_type='application/pdf', api_key=None
     except SheetScanError:
         raise
     except Exception as exc:
-        raise SheetScanError(f'Gemini API 호출 중 오류가 발생했습니다: {exc}', status_code=502) from exc
+        logger.exception('Gemini API scan failed')
+        raise SheetScanError(
+            'AI 악보 분석 서비스 호출 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+            status_code=502,
+        ) from exc
 
 
 # 하위 호환 alias

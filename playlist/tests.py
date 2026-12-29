@@ -1708,3 +1708,204 @@ class PlaylistAppTests(TestCase):
         self.assertNotContains(anon_detail, '연주 모드')
         self.assertNotContains(anon_detail, 'performance-modal')
         self.assertNotContains(anon_detail, '/sheets/')
+
+    @override_settings(STREAM_API_KEY='strong-stream-api-key-12345')
+    def test_security_hardening_suite(self):
+        from django.test import Client
+        from playlist.services.sheet_scanner import scan_sheet_with_gemini
+
+        cache.clear()
+        song = Song.objects.create(number=1300, title='보안 테스트 곡', artist='보안 아티스트')
+        sheet = SheetMusic.objects.create(
+            song=song,
+            label='보안 악보',
+            file=SimpleUploadedFile('sec.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf'),
+            order=1,
+        )
+        song_req = SongRequest.objects.create(
+            song=song,
+            song_title=song.title,
+            requester='테스터',
+            status=SongRequest.Status.WAITING,
+        )
+
+        # 1. @csrf_exempt stream APIs enforce CSRF for session auth, skip only for valid X-API-Key
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.admin_user)
+        add_url = reverse('playlist:api_requests_add')
+        status_url = reverse('playlist:api_request_status', args=[song_req.pk])
+
+        r_no_csrf = csrf_client.post(
+            add_url,
+            data=json.dumps({'requester': 'SU', 'query': song.title}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_no_csrf.status_code, 403)
+        r_status_no_csrf = csrf_client.post(
+            status_url,
+            data=json.dumps({'status': 'DONE'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_status_no_csrf.status_code, 403)
+
+        # Valid X-API-Key succeeds without CSRF token
+        r_api_key = csrf_client.post(
+            add_url,
+            data=json.dumps({'requester': 'Bot', 'query': song.title}),
+            content_type='application/json',
+            HTTP_X_API_KEY='strong-stream-api-key-12345',
+        )
+        self.assertEqual(r_api_key.status_code, 201)
+
+        # Empty STREAM_API_KEY never bypasses auth
+        with override_settings(STREAM_API_KEY=''):
+            anon_csrf = Client(enforce_csrf_checks=True)
+            self.assertEqual(
+                anon_csrf.post(
+                    add_url,
+                    data=json.dumps({'requester': 'Bad', 'query': song.title}),
+                    content_type='application/json',
+                    HTTP_X_API_KEY='',
+                ).status_code,
+                403,
+            )
+
+        # 2. Non-dict JSON body returns 400 (never 500)
+        self.client.force_login(self.admin_user)
+        self.assertEqual(
+            self.client.post(add_url, data=json.dumps(['bad']), content_type='application/json').status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(status_url, data=json.dumps(['bad']), content_type='application/json').status_code,
+            400,
+        )
+
+        # 3. sheet_file sets nosniff & blocks path traversal outside MEDIA_ROOT even for superuser
+        ok_stream = self.client.get(reverse('playlist:sheet_file', args=[sheet.pk]))
+        self.assertEqual(ok_stream.status_code, 200)
+        self.assertEqual(ok_stream['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(ok_stream['Cache-Control'], 'private, no-store')
+        ok_stream.close()
+
+        with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as outside_tmp:
+            outside_tmp.write(b'%PDF-1.4 outside')
+            outside_path = outside_tmp.name
+        try:
+            from unittest.mock import PropertyMock
+            with patch('django.db.models.fields.files.FieldFile.path', new_callable=PropertyMock, return_value=outside_path):
+                self.assertEqual(
+                    self.client.get(reverse('playlist:sheet_file', args=[sheet.pk])).status_code,
+                    404,
+                )
+        finally:
+            try:
+                import os
+                os.unlink(outside_path)
+            except OSError:
+                pass
+
+        # 4. Spoofed extension files (magic-byte mismatch) are rejected
+        fake_pdf = SimpleUploadedFile('fake.pdf', b'<script>alert(1)</script>', content_type='application/pdf')
+        r_fake_pdf = self.client.post(
+            reverse('playlist:sheet_upload', args=[song.pk]),
+            {'files': [fake_pdf]},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(r_fake_pdf.status_code, 400)
+        self.assertIn('확장자와 일치하지 않', r_fake_pdf.json()['error'])
+
+        fake_png = SimpleUploadedFile('fake.png', b'NOT_A_REAL_PNG', content_type='image/png')
+        with self.assertRaises(ValidationError):
+            validate_sheet_file(fake_png)
+
+        # 5. Open redirect next URL falls back safely to song detail URL
+        valid_png = SimpleUploadedFile('ok.png', b'\x89PNG\r\n\x1a\ncontent', content_type='image/png')
+        r_redir = self.client.post(
+            reverse('playlist:sheet_upload', args=[song.pk]),
+            {'files': [valid_png], 'next': 'https://evil.example/phish'},
+        )
+        self.assertEqual(r_redir.status_code, 302)
+        self.assertEqual(r_redir.url, song.get_absolute_url())
+
+        # 6. Rate-limit X-Forwarded-For spoofing defense
+        setting = SiteSetting.get_solo()
+        setting.manual_live_override = True
+        setting.auto_approve_requests = True
+        setting.save()
+        pub_url = reverse('playlist:api_requests_public_add')
+
+        with override_settings(TRUST_X_FORWARDED_FOR=False):
+            cache.clear()
+            c1 = Client()
+            r1 = c1.post(
+                pub_url,
+                data=json.dumps({'song_id': song.pk, 'requester': 'Viewer1'}),
+                content_type='application/json',
+                REMOTE_ADDR='203.0.113.10',
+                HTTP_X_FORWARDED_FOR='198.51.100.1',
+            )
+            self.assertEqual(r1.status_code, 201)
+            c2 = Client()
+            r2 = c2.post(
+                pub_url,
+                data=json.dumps({'song_id': song.pk, 'requester': 'Viewer2'}),
+                content_type='application/json',
+                REMOTE_ADDR='203.0.113.10',
+                HTTP_X_FORWARDED_FOR='198.51.100.2',
+            )
+            self.assertEqual(r2.status_code, 429)
+
+        with override_settings(TRUST_X_FORWARDED_FOR=True):
+            cache.clear()
+            c3 = Client()
+            r3 = c3.post(
+                pub_url,
+                data=json.dumps({'song_id': song.pk, 'requester': 'Proxy1'}),
+                content_type='application/json',
+                HTTP_X_FORWARDED_FOR='1.1.1.1, 198.51.100.77',
+            )
+            self.assertEqual(r3.status_code, 201)
+            c4 = Client()
+            r4 = c4.post(
+                pub_url,
+                data=json.dumps({'song_id': song.pk, 'requester': 'Proxy2'}),
+                content_type='application/json',
+                HTTP_X_FORWARDED_FOR='2.2.2.2, 198.51.100.77',
+            )
+            self.assertEqual(r4.status_code, 429)
+
+        # 7. XSS payloads escaped on /requests/manage/ and /overlay/requests/ uses textContent (no innerHTML)
+        cache.clear()
+        xss_client = Client()
+        r_xss = xss_client.post(
+            pub_url,
+            data=json.dumps({
+                'query': '<script>alert("xss")</script>',
+                'requester': '<img src=x onerror=alert(1)>',
+                'message': '<b>bold</b>',
+            }),
+            content_type='application/json',
+            REMOTE_ADDR='203.0.113.99',
+        )
+        self.assertEqual(r_xss.status_code, 201)
+
+        manage_resp = self.client.get(reverse('playlist:request_manage'))
+        self.assertEqual(manage_resp.status_code, 200)
+        self.assertNotContains(manage_resp, '<script>alert("xss")</script>')
+        self.assertNotContains(manage_resp, '<img src=x onerror=alert(1)>')
+        self.assertContains(manage_resp, '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;')
+        self.assertNotContains(manage_resp, 'previewWaiting.innerHTML')
+
+        overlay_resp = self.client.get(reverse('playlist:request_overlay'))
+        self.assertEqual(overlay_resp.status_code, 200)
+        self.assertNotContains(overlay_resp, 'innerHTML')
+        self.assertContains(overlay_resp, 'textContent')
+
+        # 8. AI scan internal errors do not leak secrets or stack/path details
+        with patch('google.genai.Client', side_effect=RuntimeError('SECRET_TOKEN_XYZ /home/user/secret')):
+            with self.assertRaises(SheetScanError) as ctx:
+                scan_sheet_with_gemini(b'%PDF-1.4', mime_type='application/pdf', api_key='SECRET_TOKEN_XYZ')
+            self.assertNotIn('SECRET_TOKEN_XYZ', ctx.exception.message)
+            self.assertNotIn('/home/user/secret', ctx.exception.message)
+        cache.clear()

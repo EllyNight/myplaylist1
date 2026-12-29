@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -35,14 +36,26 @@ STREAM_API_KEY = (os.environ.get('STREAM_API_KEY') or '').strip()
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get(
-    'DJANGO_SECRET_KEY',
-    'django-insecure-local-dev-only-key-change-in-production',
-)
+_DEFAULT_DEV_SECRET_KEY = 'django-insecure-local-dev-only-key-change-in-production'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', _DEFAULT_DEV_SECRET_KEY)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 # 로컬 개발 기본값은 True, 배포 환경에서는 환경변수 DJANGO_DEBUG=False로 제어
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() == 'true'
+
+if not DEBUG and (
+    not SECRET_KEY
+    or SECRET_KEY == _DEFAULT_DEV_SECRET_KEY
+    or SECRET_KEY == 'replace-with-a-long-random-secret-key'
+):
+    raise ImproperlyConfigured(
+        'DJANGO_SECRET_KEY must be set to a strong unique value when DJANGO_DEBUG=False.'
+    )
+
+# 리버스 프록시(PythonAnywhere 등) 환경에서 클라이언트 IP 헤더 신뢰 여부
+TRUST_X_FORWARDED_FOR = (
+    os.environ.get('DJANGO_TRUST_X_FORWARDED_FOR', str(not DEBUG)).lower() == 'true'
+)
 
 # ALLOWED_HOSTS: 환경 변수 DJANGO_ALLOWED_HOSTS (쉼표 구분) 지원, 미설정 시 로컬 + PythonAnywhere 기본값 사용
 _raw_allowed_hosts = os.environ.get('DJANGO_ALLOWED_HOSTS', '').strip()
@@ -59,9 +72,13 @@ else:
 _raw_admin_url = os.environ.get('DJANGO_ADMIN_URL', 'studio-manage-admin/').strip().lstrip('/')
 ADMIN_URL = _raw_admin_url if _raw_admin_url.endswith('/') else f'{_raw_admin_url}/'
 
-CSRF_TRUSTED_ORIGINS = [
-    'https://*.pythonanywhere.com',
-]
+_raw_csrf_origins = os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '').strip()
+CSRF_TRUSTED_ORIGINS = ['https://*.pythonanywhere.com']
+if _raw_csrf_origins:
+    for origin in _raw_csrf_origins.split(','):
+        cleaned = origin.strip()
+        if cleaned and cleaned not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(cleaned)
 
 
 # Application definition
@@ -159,6 +176,13 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 # Allow same-origin iframe/embed rendering for inline PDF sheet music viewer
 X_FRAME_OPTIONS = 'SAMEORIGIN'
+
+# Upload size limits & cookie/referrer hardening
+DATA_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 16 * 1024 * 1024
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+SECURE_REFERRER_POLICY = 'same-origin'
 
 # Authentication redirects (Admin-only editing)
 LOGIN_URL = '/login/'
