@@ -10,6 +10,9 @@ urlpatterns = [
     path('login/', views.PlaylistLoginView.as_view(), name='login'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
 
+    # Lightweight healthcheck (DB SELECT 1 only, for Docker/load balancer probes)
+    path('healthz/', views.healthz, name='healthz'),
+
     # Public read-only pages
     path('', views.song_list, name='song_list'),
     path('song/<int:pk>/', views.song_detail, name='song_detail'),

@@ -39,9 +39,17 @@ STREAM_API_KEY = (os.environ.get('STREAM_API_KEY') or '').strip()
 _DEFAULT_DEV_SECRET_KEY = 'django-insecure-local-dev-only-key-change-in-production'
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', _DEFAULT_DEV_SECRET_KEY)
 
+# Helper to parse boolean environment variables cleanly
+def _env_bool(name, default=False):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
 # SECURITY WARNING: don't run with debug turned on in production!
 # 로컬 개발 기본값은 True, 배포 환경에서는 환경변수 DJANGO_DEBUG=False로 제어
-DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() == 'true'
+DEBUG = _env_bool('DJANGO_DEBUG', default=True)
 
 if not DEBUG and (
     not SECRET_KEY
@@ -103,6 +111,20 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+# WhiteNoise 정적 파일 서빙은 Docker 등 명시적 활성화 환경에서만 로드 (PythonAnywhere 의존성 보호)
+# 주의: /media/ 보호 정책 유지를 위해 WHITENOISE_ROOT에 MEDIA_ROOT를 절대 연결하지 말 것.
+ENABLE_WHITENOISE = _env_bool('DJANGO_ENABLE_WHITENOISE', default=False)
+if ENABLE_WHITENOISE:
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
+    STORAGES = {
+        'default': {
+            'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        },
+        'staticfiles': {
+            'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage',
+        },
+    }
+
 ROOT_URLCONF = 'django_project.urls'
 
 TEMPLATES = [
@@ -128,12 +150,25 @@ WSGI_APPLICATION = 'django_project.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+_database_url = os.environ.get('DATABASE_URL', '').strip()
+if _database_url:
+    import dj_database_url
+
+    parsed_db = dj_database_url.parse(
+        _database_url,
+        conn_max_age=600,
+        conn_health_checks=True,
+    )
+    if not parsed_db or not parsed_db.get('ENGINE'):
+        raise ImproperlyConfigured('Invalid DATABASE_URL configuration.')
+    DATABASES = {'default': parsed_db}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
     }
-}
 
 
 # Password validation
@@ -190,18 +225,23 @@ LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/'
 
 # Production-only HTTPS, cookie & header security (DEBUG=False 시 자동 적용)
+# Docker 로컬 HTTP 검증 또는 리버스 프록시(Caddy) 앞단 환경을 위해 개별 환경변수로 제어 가능
+_secure_ssl_redirect = _env_bool('DJANGO_SECURE_SSL_REDIRECT', default=not DEBUG)
+_cookie_secure = _env_bool('DJANGO_COOKIE_SECURE', default=not DEBUG)
+
 if not DEBUG:
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = _cookie_secure
+    CSRF_COOKIE_SECURE = _cookie_secure
     SESSION_COOKIE_HTTPONLY = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_BROWSER_XSS_FILTER = True
     X_FRAME_OPTIONS = 'SAMEORIGIN'  # PDF 인라인 임베드 뷰어 유지를 위해 SAMEORIGIN 고정
-    SECURE_SSL_REDIRECT = True
+    SECURE_SSL_REDIRECT = _secure_ssl_redirect
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    SECURE_HSTS_SECONDS = 31536000
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
+    if _secure_ssl_redirect or _cookie_secure:
+        SECURE_HSTS_SECONDS = 31536000
+        SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+        SECURE_HSTS_PRELOAD = True
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

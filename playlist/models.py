@@ -2,7 +2,7 @@ import os
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models.signals import post_save
 from django.db.utils import OperationalError, ProgrammingError
 from django.dispatch import receiver
@@ -13,6 +13,7 @@ ALLOWED_SHEET_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'webp']
 IMAGE_SHEET_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
 MAX_SHEET_FILE_SIZE_MB = 15
 MAX_SHEET_FILE_SIZE = MAX_SHEET_FILE_SIZE_MB * 1024 * 1024
+MAX_PG_INT32 = 2147483647
 
 
 _SHEET_MAGIC_CHECKS = {
@@ -375,7 +376,8 @@ class OverlaySetting(models.Model):
     @classmethod
     def get_solo_dict(cls):
         try:
-            return cls.get_solo().to_dict()
+            with transaction.atomic():
+                return cls.get_solo().to_dict()
         except (OperationalError, ProgrammingError):
             return cls.default_dict()
 
@@ -451,7 +453,8 @@ class SiteSetting(models.Model):
     @classmethod
     def get_site_name(cls):
         try:
-            name = (cls.get_solo().site_name or '').strip()
+            with transaction.atomic():
+                name = (cls.get_solo().site_name or '').strip()
             return name or 'My Playlist'
         except (OperationalError, ProgrammingError):
             return 'My Playlist'
