@@ -11,6 +11,7 @@ from django.contrib import messages
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from django.db import connection, transaction
 from django.db.models import Count, F, Max, Q
 from django.db.utils import OperationalError, ProgrammingError
 from django.http import FileResponse, Http404, JsonResponse
@@ -20,10 +21,18 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .forms import SongForm, validate_uploaded_sheet
-from .models import ALLOWED_SHEET_EXTENSIONS, OverlaySetting, SheetMusic, SiteSetting, Song, SongRequest
+from .models import (
+    ALLOWED_SHEET_EXTENSIONS,
+    MAX_PG_INT32,
+    OverlaySetting,
+    SheetMusic,
+    SiteSetting,
+    Song,
+    SongRequest,
+)
 from .services.chzzk import get_live_state, invalidate_chzzk_cache
 from .services.sheet_scanner import SheetScanError, get_gemini_api_key, scan_song_sheet
 from .utils import can_edit_playlist, can_manage_stream, can_view_sheets
@@ -275,6 +284,21 @@ def _get_playlist_stats(include_sheets=False):
             Song.objects.annotate(sc=Count('sheets')).filter(sc__gt=0).count()
         )
     return stats
+
+
+# ---------------------------------------------------------------------------
+# Lightweight Healthcheck (DB connectivity only — no templates or external APIs)
+# ---------------------------------------------------------------------------
+
+@require_GET
+def healthz(request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+    except (OperationalError, ProgrammingError):
+        return JsonResponse({'status': 'error'}, status=503)
+    return JsonResponse({'status': 'ok'}, status=200)
 
 
 # ---------------------------------------------------------------------------
@@ -755,14 +779,18 @@ def sheet_update(request, sheet_id):
             sheet.label = cleaned_label[:100]
 
     if order_raw is not None and str(order_raw).strip() != '':
+        err_msg = f'순서는 1 이상 {MAX_PG_INT32} 이하의 정수여야 합니다.'
         try:
+            if isinstance(order_raw, bool):
+                raise ValueError('boolean is not a valid order')
             order_val = int(order_raw)
-            if order_val >= 1:
-                sheet.order = order_val
+            if not (1 <= order_val <= MAX_PG_INT32):
+                raise ValueError('order out of 32-bit integer range')
+            sheet.order = order_val
         except (TypeError, ValueError):
             if _is_ajax(request):
-                return JsonResponse({'ok': False, 'error': '순서는 1 이상의 숫자여야 합니다.'}, status=400)
-            messages.error(request, '표시 순서는 1 이상의 숫자로 입력해 주세요.')
+                return JsonResponse({'ok': False, 'error': err_msg}, status=400)
+            messages.error(request, err_msg)
             return redirect(_safe_next_url(request, song.get_absolute_url()))
 
     sheet.save()
@@ -1470,33 +1498,34 @@ def api_request_status(request, req_id):
 def request_manage(request):
     """방송용 신청곡 큐 관리 대시보드 (최고 관리자 로그인 필수)."""
     try:
-        pending_requests = list(
-            SongRequest.objects.select_related('song')
-            .filter(status=SongRequest.Status.PENDING)
-            .order_by('created_at', 'id')
-        )
-        playing_requests = list(
-            SongRequest.objects.select_related('song')
-            .filter(status=SongRequest.Status.PLAYING)
-            .order_by('created_at', 'id')
-        )
-        waiting_requests = list(
-            SongRequest.objects.select_related('song')
-            .filter(status=SongRequest.Status.WAITING)
-            .order_by('created_at', 'id')
-        )
-        recent_requests = list(
-            SongRequest.objects.select_related('song')
-            .filter(status__in=[SongRequest.Status.DONE, SongRequest.Status.SKIPPED])
-            .order_by('-created_at', '-id')[:20]
-        )
-        counts = {
-            'pending': len(pending_requests),
-            'playing': len(playing_requests),
-            'waiting': len(waiting_requests),
-            'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
-            'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
-        }
+        with transaction.atomic():
+            pending_requests = list(
+                SongRequest.objects.select_related('song')
+                .filter(status=SongRequest.Status.PENDING)
+                .order_by('created_at', 'id')
+            )
+            playing_requests = list(
+                SongRequest.objects.select_related('song')
+                .filter(status=SongRequest.Status.PLAYING)
+                .order_by('created_at', 'id')
+            )
+            waiting_requests = list(
+                SongRequest.objects.select_related('song')
+                .filter(status=SongRequest.Status.WAITING)
+                .order_by('created_at', 'id')
+            )
+            recent_requests = list(
+                SongRequest.objects.select_related('song')
+                .filter(status__in=[SongRequest.Status.DONE, SongRequest.Status.SKIPPED])
+                .order_by('-created_at', '-id')[:20]
+            )
+            counts = {
+                'pending': len(pending_requests),
+                'playing': len(playing_requests),
+                'waiting': len(waiting_requests),
+                'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
+                'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
+            }
     except (OperationalError, ProgrammingError):
         pending_requests = []
         playing_requests = []

@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 
 from .models import (
     ALLOWED_SHEET_EXTENSIONS,
+    MAX_PG_INT32,
     MAX_SHEET_FILE_SIZE_MB,
     SheetMusic,
     Song,
@@ -135,6 +136,7 @@ class SheetMusicUpdateForm(forms.ModelForm):
                 attrs={
                     'class': 'form-input form-input-sm',
                     'min': 1,
+                    'max': MAX_PG_INT32,
                 }
             ),
         }

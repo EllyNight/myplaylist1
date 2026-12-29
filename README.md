@@ -21,10 +21,10 @@
 | 영역 | 기술 |
 | --- | --- |
 | Backend | Python 3.11, Django 5.2.20, `python-dotenv`, `google-genai`, `pypdf` |
-| Database | SQLite3 (`db.sqlite3`) |
+| Database | SQLite3 (기본 / PythonAnywhere) · PostgreSQL 16 (`DATABASE_URL` 설정 시 `psycopg[binary]` + `dj-database-url` 자동 분기, Docker / CI / AWS) |
 | Frontend | Django Template Engine, 순수 CSS (스위스 에디토리얼 4색 시스템, 좌측 고정 사이드바 + 고밀도 데이터 테이블, 다크/라이트 토글), Vanilla JS (빌드 도구 없음) |
 | Media | Pillow (`>=10.4.0`), Django `FileField` (`PDF`, `PNG`, `JPG`, `JPEG`, `WEBP`) |
-| Hosting | PythonAnywhere (WSGI + `/static/` 정적 매핑, `/media/` 공개 매핑 금지 — `/sheets/<id>/file/` 보호 스트리밍) |
+| Infra & CI | PythonAnywhere (WSGI + SQLite) · Docker Compose (`gunicorn`, `whitenoise`, PostgreSQL 16, AWS EC2 HTTPS용 `Caddy`) · GitHub Actions 이중 DB CI (SQLite + PostgreSQL 16) |
 
 ---
 
@@ -72,7 +72,14 @@ flowchart TD
 ```text
 <project-root>/
 ├── manage.py                         # Django CLI 엔트리포인트
-├── requirements.txt                  # 핵심 패키지 (Django, Pillow, python-dotenv, google-genai, pypdf)
+├── requirements.txt                  # 핵심 패키지 (Django, Pillow, python-dotenv, google-genai, pypdf — PythonAnywhere 호환)
+├── requirements-docker.txt           # Docker/CI/PostgreSQL 추가 패키지 (-r requirements.txt + psycopg[binary], dj-database-url, gunicorn, whitenoise)
+├── .dockerignore                     # Docker 이미지 빌드 제외 목록 (.env*, .git, db.sqlite3, media/, staticfiles/ 등)
+├── Dockerfile                        # python:3.11-slim + 비루트(appuser) + gunicorn 이미지
+├── docker-compose.yml                # 로컬 HTTP 검증용 (postgres:16-alpine + web + /healthz/ healthcheck)
+├── docker-compose.prod.yml           # AWS EC2 HTTPS 운영용 (db + web + caddy)
+├── Caddyfile                         # DOMAIN 기반 자동 HTTPS 리버스 프록시 설정
+├── .github/workflows/ci.yml          # GitHub Actions 이중 DB CI (SQLite + PostgreSQL 16, Node.js 20, skipped=0)
 ├── .env                              # 로컬 비밀 환경 변수 (gemini-api-key, STREAM_API_KEY 등, Git 제외)
 ├── .env.example                      # 운영 환경 변수 템플릿 (SECRET_KEY, DEBUG, ALLOWED_HOSTS, ADMIN_URL, gemini-api-key, STREAM_API_KEY)
 ├── .gitignore                        # db.sqlite3, /staticfiles/, /media/, .env 등 제외 (!.env.example 추적)
@@ -96,7 +103,7 @@ flowchart TD
     ├── views.py                      # 4단계 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
     ├── utils.py                      # can_manage_stream / can_edit_playlist / can_view_sheets 4단계 권한 통합 헬퍼
     ├── context_processors.py         # 전 템플릿 can_manage_stream, can_edit_playlist, can_view_sheets, site_name, is_live, auto_approve_requests 컨텍스트 프로세서
-    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스·복합 필터/검색/정렬/URL 동기화 및 app.js 통합 테스트 (34개)
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스·복합 필터/검색/정렬/URL 동기화·app.js 통합·/healthz/·PG 방어 테스트 (35개)
     ├── services/
     │   ├── __init__.py
     │   ├── chzzk.py                  # 치지직(CHZZK) live-status 감지 서비스 (urllib.request + 60초 캐싱)
@@ -212,6 +219,7 @@ erDiagram
 
 | 경로 | HTTP | 뷰 / 이름 | 권한 | 역할 |
 | --- | --- | --- | --- | --- |
+| `/healthz/` | GET | `healthz` (`playlist:healthz`) | 공개 | Docker/로드밸런서용 경량 헬스체크 (DB `SELECT 1`만 확인 후 `200 {"status": "ok"}` / 실패 시 `503`) |
 | `/login/` | GET/POST | `LoginView` (`playlist:login`) | 공개 | 승인 사용자 및 관리자 로그인 (이미 로그인 시 `/` 이동, 회원가입 없음) |
 | `/logout/` | POST | `LogoutView` (`playlist:logout`) | 공개 | Django 5.x 호환 POST 로그아웃 (`/` 이동) |
 | `/` | GET | `song_list` (`playlist:song_list`) | 공개 | 전체 곡 목록, 통계 요약 바, 필터/정렬, (관리자) 일괄 편집 UI (악보 관련 UI·필터는 승인 사용자/관리자 한정) |
@@ -324,7 +332,10 @@ erDiagram
 | `SECRET_KEY` | 환경 변수 `DJANGO_SECRET_KEY` 우선 사용 (로컬 기본값 폴백) |
 | `ALLOWED_HOSTS` | 환경 변수 `DJANGO_ALLOWED_HOSTS`(쉼표 구분) 지원, 미설정 시 `['127.0.0.1', 'localhost', '.pythonanywhere.com']` |
 | `ADMIN_URL` | 환경 변수 `DJANGO_ADMIN_URL` 지원 (기본 `'studio-manage-admin/'`, 선행 `/` 제거·후행 `/` 자동 보장, 기존 `/admin/` 차단) |
-| `CSRF_TRUSTED_ORIGINS` | `['https://*.pythonanywhere.com']` |
+| `CSRF_TRUSTED_ORIGINS` | 기본 `['https://*.pythonanywhere.com']` + 환경 변수 `DJANGO_CSRF_TRUSTED_ORIGINS`(쉼표 구분) 추가 지원 |
+| `DATABASE_URL` | 미설정 시 기본 SQLite3 (`db.sqlite3`). 설정 시 `dj_database_url` 지연 import로 PostgreSQL 사용 (`conn_max_age=600`, `conn_health_checks=True`, 잘못된 URL은 즉시 에러) |
+| `DJANGO_ENABLE_WHITENOISE` | 기본 `False` (PythonAnywhere 의존성 보호). `True`일 때만 `WhiteNoiseMiddleware` + `CompressedStaticFilesStorage` 활성화 (`/media/` 미연결) |
+| `DJANGO_SECURE_SSL_REDIRECT` / `DJANGO_COOKIE_SECURE` | 기본값 `not DEBUG` (PythonAnywhere HTTPS 보안 유지). Docker 로컬 HTTP는 둘 다 `False`, AWS EC2+Caddy 운영은 리다이렉트 `False`·쿠키 `True` |
 | `STATIC_URL` / `STATIC_ROOT` | `'/static/'` / `BASE_DIR / 'staticfiles'` |
 | `MEDIA_URL` / `MEDIA_ROOT` | `'/media/'` / `BASE_DIR / 'media'` (공개 URL 직접 서빙 비활성화 — `/sheets/<sheet_id>/file/` 전용 보호 스트리밍) |
 | `X_FRAME_OPTIONS` | `'SAMEORIGIN'` (PDF 동일 출처 `<iframe>` 임베드 허용) |
@@ -381,12 +392,12 @@ python manage.py test playlist -v 2
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 환경 | Django 5.2.20, 인메모리 SQLite 테스트 DB (`System check identified no issues`) |
-| 결과 요약 | 총 **34개** — **통과(OK) 34** / 실패(FAIL) 0 / 오류(ERROR) 0 / 스킵(SKIP) 0 |
-| 소요 시간 | `11.353s` (`Ran 34 tests in 11.353s`, exit code `0`) |
+| 호스트 SQLite 검증 | 총 **35개** — **통과(OK) 35** / 실패 0 / 오류 0 / 스킵 0 (`8.678s`, `check`·`makemigrations --check` 통과) |
+| Docker PostgreSQL 16 검증 | 총 **35개** — **통과(OK) 34** / 실패 0 / 오류 0 / 스킵 1 (`6.679s`, `python:3.11-slim` 이미지에 Node.js 미포함으로 `app.js` 테스트 1건만 스킵) |
+| GitHub Actions 이중 DB CI | `.github/workflows/ci.yml` — `ubuntu-latest` + Node.js 20 환경에서 SQLite·PostgreSQL 16 **모두 35/35 (`skipped=0`)** 및 `check --deploy`(`security.W019`만 허용) 자동 검증 |
 | 외부 API 처리 | **실제 외부 호출 없음 (전부 Mock 처리)** — Gemini(`google.genai.Client`, `scan_song_sheet`)와 치지직(`urllib.request.urlopen`) 모두 `unittest.mock.patch`로 격리 |
 
-[tests.py](playlist/tests.py)는 다음 34개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 35개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -421,6 +432,25 @@ python manage.py test playlist -v 2
 32. 무효한 `genre`/`category`/`status`/`sort` 파라미터 안전 폴백 및 대소문자 무시 정렬(`?sort=TITLE`) 검증
 33. `has_sheets=1` 4단계 권한별 은닉/노출 및 다중 악보 곡 `sheet_count` 중복 행 방지 검증
 34. Node.js 기반 실제 `app.js` 클라이언트 통합 테스트(복합 필터·검색·정렬·타이브레이커·URL 해시/쿼리 동기화·서버 필터 초기 로드 시 검색어 지우기/300ms 디바운스/`Enter` 재조회·통계 숏컷 검색어 초기화·비로그인 `has_sheets` URL 제거)
+35. `/healthz/` 경량 DB 헬스체크(`200 ok` / `503 error`), 싱글톤 Admin(`OverlaySetting`/`SiteSetting`) 2번째 객체 생성 차단, 악보 `order` PostgreSQL 32비트 정수 상한 검증(`0`, `-1`, `2147483648`, `bool` 거부) 및 `transaction.atomic()` savepoint 방어 검증
+
+### Docker Compose 실행 (PostgreSQL 16 + Gunicorn + WhiteNoise)
+
+```bash
+# 로컬 HTTP 검증용 (기본 포트 8000, Windows 포트 충돌 시 WEB_PORT=8080 등으로 오버라이드 가능)
+docker compose up --build -d
+# 헬스체크 확인: http://127.0.0.1:8000/healthz/ -> {"status": "ok"}
+# 컨테이너 내부 테스트 실행
+docker compose exec web python manage.py test playlist -v 2
+# 종료
+docker compose down
+
+# AWS EC2 HTTPS 운영용 (Caddy 자동 HTTPS + PostgreSQL 16)
+# .env에 DOMAIN, POSTGRES_PASSWORD, DJANGO_SECRET_KEY 등을 설정한 뒤 실행
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+- **Gunicorn 동시성 설계 (`--workers 1 --threads 4 --timeout 60`):** 현재 애플리케이션은 치지직 60초 상태 캐시와 공개 신청곡 30초 IP 쿨타임(Rate Limit)에 Django 기본 `LocMemCache`(프로세스 로컬 메모리)를 사용합니다. 멀티 워커를 띄우면 워커별 캐시가 분리되어 쿨타임 우회 및 캐시 무효화 불일치가 발생하므로, 단일 워커 + 4스레드로 메모리 정합성을 보장하고 대용량 PDF 업로드·AI 스캔 지연을 고려해 타임아웃을 60초로 설정했습니다. 추후 트래픽 증가로 멀티 워커 확장이 필요해지면 공유 캐시(Redis 등)로 전환한 뒤 워커 수를 확장하면 됩니다.
 
 ### PythonAnywhere 배포
 상세한 배포 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

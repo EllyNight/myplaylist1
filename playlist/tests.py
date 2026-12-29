@@ -36,6 +36,17 @@ User = get_user_model()
 
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class PlaylistAppTests(TestCase):
+    def _close_stream(self, response):
+        """Close FileResponse OS handles without triggering close_old_connections mid-TestCase on PostgreSQL."""
+        from django.core import signals
+        from django.db import close_old_connections
+
+        signals.request_finished.disconnect(close_old_connections)
+        try:
+            response.close()
+        finally:
+            signals.request_finished.connect(close_old_connections)
+
     def setUp(self):
         self.admin_user = User.objects.create_superuser(
             username='admin',
@@ -901,7 +912,7 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(stream_resp.status_code, 200)
         self.assertEqual(b''.join(stream_resp.streaming_content), b'%PDF-1.4 secret')
         self.assertEqual(stream_resp['Cache-Control'], 'private, no-store')
-        stream_resp.close()
+        self._close_stream(stream_resp)
 
         # Approved non-staff user is still blocked from editing APIs
         self.assertEqual(self.client.post(reverse('playlist:toggle_setlist', args=[song.pk])).status_code, 403)
@@ -912,7 +923,7 @@ class PlaylistAppTests(TestCase):
         self.client.force_login(self.admin_user)
         admin_stream = self.client.get(file_url)
         self.assertEqual(admin_stream.status_code, 200)
-        admin_stream.close()
+        self._close_stream(admin_stream)
 
     @override_settings(STREAM_API_KEY='test-stream-secret-key-999')
     def test_stream_song_request_apis_dashboard_and_overlay(self):
@@ -1595,7 +1606,7 @@ class PlaylistAppTests(TestCase):
         self.assertContains(su_list, 'open-site-name-modal')
         su_sheet = self.client.get(sheet_url)
         self.assertEqual(su_sheet.status_code, 200)
-        su_sheet.close()
+        self._close_stream(su_sheet)
 
         # --- Tier 2: Staff (non-superuser) ---
         self.client.force_login(staff_user)
@@ -1652,7 +1663,7 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(mock_scan.call_count, 1)
         staff_sheet = self.client.get(sheet_url)
         self.assertEqual(staff_sheet.status_code, 200)
-        staff_sheet.close()
+        self._close_stream(staff_sheet)
 
         staff_list = self.client.get(list_url)
         self.assertNotContains(staff_list, '신청곡 관리')
@@ -1678,7 +1689,7 @@ class PlaylistAppTests(TestCase):
 
         app_sheet = self.client.get(sheet_url)
         self.assertEqual(app_sheet.status_code, 200)
-        app_sheet.close()
+        self._close_stream(app_sheet)
 
         app_list = self.client.get(list_url)
         self.assertNotContains(app_list, '신청곡 관리')
@@ -1793,7 +1804,7 @@ class PlaylistAppTests(TestCase):
         self.assertEqual(ok_stream.status_code, 200)
         self.assertEqual(ok_stream['X-Content-Type-Options'], 'nosniff')
         self.assertEqual(ok_stream['Cache-Control'], 'private, no-store')
-        ok_stream.close()
+        self._close_stream(ok_stream)
 
         with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as outside_tmp:
             outside_tmp.write(b'%PDF-1.4 outside')
@@ -1916,6 +1927,78 @@ class PlaylistAppTests(TestCase):
             self.assertNotIn('SECRET_TOKEN_XYZ', ctx.exception.message)
             self.assertNotIn('/home/user/secret', ctx.exception.message)
         cache.clear()
+
+    def test_healthz_singleton_guards_and_pg_order_bounds(self):
+        from django.contrib import admin as django_admin
+        from django.db import connection, transaction
+        from django.test import RequestFactory
+        from playlist.models import MAX_PG_INT32
+
+        # 1. /healthz/ returns 200 ok normally and 503 error on DB failure
+        healthz_url = reverse('playlist:healthz')
+        ok_resp = self.client.get(healthz_url)
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(ok_resp.json(), {'status': 'ok'})
+
+        with patch.object(connection, 'cursor', side_effect=OperationalError('db down')):
+            err_resp = self.client.get(healthz_url)
+            self.assertEqual(err_resp.status_code, 503)
+            self.assertEqual(err_resp.json(), {'status': 'error'})
+
+        # 2. Singleton admin guards block creating a second row
+        rf = RequestFactory()
+        req = rf.get('/')
+        req.user = self.admin_user
+        overlay_admin = django_admin.site._registry[OverlaySetting]
+        site_admin = django_admin.site._registry[SiteSetting]
+
+        OverlaySetting.objects.all().delete()
+        SiteSetting.objects.all().delete()
+        self.assertTrue(overlay_admin.has_add_permission(req))
+        self.assertTrue(site_admin.has_add_permission(req))
+
+        OverlaySetting.get_solo()
+        SiteSetting.get_solo()
+        self.assertFalse(overlay_admin.has_add_permission(req))
+        self.assertFalse(site_admin.has_add_permission(req))
+
+        # 3. sheet_update rejects bool, <1, and >MAX_PG_INT32; accepts valid upper bound
+        song = Song.objects.create(number=1400, title='PG 범위 테스트', artist='테스터')
+        sheet = SheetMusic.objects.create(
+            song=song,
+            label='범위 악보',
+            file=SimpleUploadedFile('range.pdf', self._make_sample_pdf_bytes(), content_type='application/pdf'),
+            order=1,
+        )
+        self.client.force_login(self.admin_user)
+        update_url = reverse('playlist:sheet_update', args=[sheet.pk])
+
+        for bad_order in (0, -1, MAX_PG_INT32 + 1, True):
+            r_bad = self.client.post(
+                update_url,
+                data=json.dumps({'order': bad_order}),
+                content_type='application/json',
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+            self.assertEqual(r_bad.status_code, 400, f'order={bad_order!r} should be rejected')
+
+        r_ok = self.client.post(
+            update_url,
+            data=json.dumps({'order': MAX_PG_INT32}),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(r_ok.status_code, 200)
+        sheet.refresh_from_db()
+        self.assertEqual(sheet.order, MAX_PG_INT32)
+
+        # 4. Savepoint resilience inside atomic() prevents poisoning subsequent queries
+        with transaction.atomic():
+            with patch.object(OverlaySetting, 'get_solo', side_effect=OperationalError('missing table')):
+                self.assertEqual(OverlaySetting.get_solo_dict(), OverlaySetting.default_dict())
+            with patch.object(SiteSetting, 'get_solo', side_effect=OperationalError('missing table')):
+                self.assertEqual(SiteSetting.get_site_name(), 'My Playlist')
+            self.assertTrue(Song.objects.filter(pk=song.pk).exists())
 
 
 class PlaylistMarkup(HTMLParser):

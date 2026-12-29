@@ -175,6 +175,9 @@ class OverlaySettingAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
         'max_items',
     )
 
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and not self.model.objects.exists()
+
 
 @admin.register(SiteSetting)
 class SiteSettingAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
@@ -186,3 +189,6 @@ class SiteSettingAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
         'auto_approve_requests',
         'updated_at',
     )
+
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and not self.model.objects.exists()

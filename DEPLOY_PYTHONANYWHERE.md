@@ -55,7 +55,7 @@ pip install -r requirements.txt
 
 ---
 
-## 3단계. 데이터베이스 마이그레이션, 151곡 적재, 관리자 생성, 정적 파일 수집
+## 3단계. 데이터베이스 마이그레이션, 샘플 2곡 적재, 관리자 생성, 정적 파일 수집
 
 같은 Bash 콘솔(`playlist-env` 가상환경이 활성화된 상태, 프로젝트 폴더 안)에서 아래 명령어를 순서대로 실행합니다.
 
@@ -63,7 +63,7 @@ pip install -r requirements.txt
 # 1. 데이터베이스 테이블 생성 (SQLite)
 python manage.py migrate
 
-# 2. 초기 151곡 플레이리스트 데이터 적재 (중복 방지 지원)
+# 2. (선택 사항) 샘플 2곡 플레이리스트 데이터 적재 (중복 방지 지원, 빈 목록으로 시작하려면 생략 가능)
 python manage.py seed_songs
 
 # 3. 관리자(/admin/) 계정 생성 (아이디, 이메일, 비밀번호 입력)
@@ -142,7 +142,7 @@ application = get_wsgi_application()
 1. **Web 탭** 상단의 초록색 **Reload `내아이디.pythonanywhere.com`** 버튼을 클릭합니다.
 2. 아래 URL로 접속해 정상 동작을 확인합니다.
    - **메인 플레이리스트:** `https://내아이디.pythonanywhere.com/`
-     - 상단 통계 바에 `전체 곡 수 151` 표시 확인
+     - `seed_songs`를 실행한 경우 상단 통계 바에 `전체 곡 수 2` 표시 확인 (생략한 경우 `0`)
      - 검색, 필터 칩, 셋리스트 별표 토글 동작 확인
    - **곡 상세 및 악보 업로드 테스트:** `https://내아이디.pythonanywhere.com/song/1/`
      - PDF 또는 이미지 악보 업로드 후 인라인 뷰어·라이트박스·연주 모드 정상 출력 확인

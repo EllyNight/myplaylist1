@@ -3,6 +3,7 @@ import urllib.error
 import urllib.request
 
 from django.core.cache import cache
+from django.db import transaction
 from django.db.utils import OperationalError, ProgrammingError
 
 from playlist.models import SiteSetting
@@ -94,7 +95,8 @@ def check_chzzk_live(channel_id, force_refresh=False):
 def get_live_state(force_refresh=False):
     """SiteSetting과 치지직 API 캐시를 종합해 최종 방송 상태(is_live)와 설정을 반환합니다."""
     try:
-        stream_cfg = SiteSetting.get_solo().to_stream_dict()
+        with transaction.atomic():
+            stream_cfg = SiteSetting.get_solo().to_stream_dict()
     except (OperationalError, ProgrammingError):
         stream_cfg = SiteSetting.get_stream_defaults()
 

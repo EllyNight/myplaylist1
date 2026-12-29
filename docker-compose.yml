@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-playlist}
+      POSTGRES_USER: ${POSTGRES_USER:-playlist}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-playlist_local_dev_pw}
+      POSTGRES_INITDB_ARGS: "--locale=C.UTF-8"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    command: sh -c "python manage.py migrate --noinput && exec gunicorn django_project.wsgi:application --bind 0.0.0.0:8000 --workers 1 --threads 4 --timeout 60"
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - media_data:/app/media
+    environment:
+      DJANGO_DEBUG: "False"
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-docker-local-dev-secret-key-change-in-production-9f8e7d6c5b4a}"
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-127.0.0.1,localhost}"
+      DJANGO_SECURE_SSL_REDIRECT: "False"
+      DJANGO_COOKIE_SECURE: "False"
+      DJANGO_ENABLE_WHITENOISE: "True"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-playlist}:${POSTGRES_PASSWORD:-playlist_local_dev_pw}@db:5432/${POSTGRES_DB:-playlist}"
+      DJANGO_ADMIN_URL: "${DJANGO_ADMIN_URL:-studio-manage-admin/}"
+      STREAM_API_KEY: "${STREAM_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  postgres_data:
+  media_data:
