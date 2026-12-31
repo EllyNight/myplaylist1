@@ -22,6 +22,10 @@ urlpatterns = [
 
     # Stream song request JSON APIs
     path('api/songs/search/', views.api_songs_search, name='api_songs_search'),
+    path('api/songs/random/', views.api_songs_random, name='api_songs_random'),
+    path('api/requests/reorder/', views.api_requests_reorder, name='api_requests_reorder'),
+    path('api/requests/poll/', views.api_requests_poll, name='api_requests_poll'),
+    path('api/requests/recent/reset/', views.api_requests_recent_reset, name='api_requests_recent_reset'),
     path('api/requests/queue/', views.api_requests_queue, name='api_requests_queue'),
     path('api/requests/add/', views.api_requests_add, name='api_requests_add'),
     path('api/requests/public-add/', views.api_requests_public_add, name='api_requests_public_add'),

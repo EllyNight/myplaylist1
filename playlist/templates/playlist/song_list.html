@@ -56,6 +56,24 @@
     </div>
 
     <div class="toolbar-controls">
+        <button
+            type="button"
+            id="playlist-random-btn"
+            class="btn btn-secondary btn-sm btn-random-pick"
+            data-random-song-btn="toolbar"
+            data-random-url="{% url 'playlist:api_songs_random' %}"
+            title="현재 필터 조건에서 오늘의 추천곡 1곡을 랜덤 선택합니다"
+        >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                <polyline points="16 3 21 3 21 8"/>
+                <line x1="4" y1="20" x2="21" y2="3"/>
+                <polyline points="21 16 21 21 16 21"/>
+                <line x1="15" y1="15" x2="21" y2="21"/>
+                <line x1="4" y1="4" x2="9" y2="9"/>
+            </svg>
+            <span>랜덤 추천곡</span>
+        </button>
+
         <span class="results-meta">총 <strong id="visible-count">{{ songs|length }}</strong> / {{ stats.total }}곡</span>
 
         <select id="playlist-sort" class="sort-select" aria-label="정렬 기준">
@@ -156,6 +174,7 @@
         data-status="{{ song.status }}"
         {% if can_view_sheets %}data-sheets="{{ song.sheet_count }}"{% endif %}
         data-setlist="{% if song.is_setlist %}1{% else %}0{% endif %}"
+        data-played-today="{% if song.is_played_today %}1{% else %}0{% endif %}"
         data-ai-scanned="{% if song.is_ai_scanned %}1{% else %}0{% endif %}"
         data-updated="{{ song.updated_at|date:'U' }}"
     >
@@ -220,6 +239,9 @@
                 </span>
                 <span class="badge {% if song.genre %}badge-genre-{{ song.genre }}{% else %}badge-genre-empty{% endif %}" data-badge-genre>{% if song.genre %}{{ song.get_genre_display }}{% endif %}</span>
                 <span class="badge badge-status-{{ song.status }}" data-badge-status>{{ song.get_status_display }}</span>
+                {% if song.is_played_today %}
+                <span class="badge badge-played-today" title="오늘 연주 완료{% if song.play_count %} (누적 {{ song.play_count }}회){% endif %}">오늘 완료</span>
+                {% endif %}
                 {% if can_view_sheets and song.sheet_count > 0 %}
                 <span class="badge badge-sheet" title="등록된 악보 {{ song.sheet_count }}개">악보 {{ song.sheet_count }}</span>
                 {% endif %}
@@ -235,6 +257,14 @@
             </div>
 
             {% if is_live %}
+            {% if song.is_played_today %}
+            <button
+                type="button"
+                class="btn btn-secondary btn-sm song-request-btn is-played-today"
+                disabled
+                title="오늘 이미 연주 완료된 곡입니다."
+            >오늘 완료</button>
+            {% else %}
             <button
                 type="button"
                 class="btn btn-live-request btn-sm song-request-btn"
@@ -243,6 +273,7 @@
                 data-song-title="{{ song.title }}"
                 data-song-artist="{{ song.artist }}"
             >신청하기</button>
+            {% endif %}
             {% endif %}
         </div>
     </article>

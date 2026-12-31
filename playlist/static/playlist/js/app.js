@@ -278,7 +278,7 @@
             return itemGenre === selectedGenre;
         }
 
-        function playlistUrl() {
+        window.__getPlaylistFilterParams = function () {
             const params = new URLSearchParams();
             if (state.q) params.set('q', state.q);
             if (state.genre && state.genre !== 'ALL') params.set('genre', state.genre);
@@ -286,6 +286,11 @@
             if (state.status !== 'ALL') params.set('status', state.status);
             if (state.hasSheets) params.set('has_sheets', '1');
             if (state.setlistOnly) params.set('setlist', '1');
+            return params;
+        };
+
+        function playlistUrl() {
+            const params = window.__getPlaylistFilterParams();
             if (state.sort !== 'number') params.set('sort', state.sort);
             const qs = params.toString();
             const { pathname, hash } = window.location;
@@ -2403,6 +2408,53 @@
     const pubReqSubmit = document.getElementById('submit-public-request');
     const REQUESTER_NICK_KEY = 'pb_requester_nick';
 
+    function openPublicRequest(id, label, keepMessage = false) {
+        if (pubReqSongId) pubReqSongId.value = id;
+        if (pubReqSongLabel) pubReqSongLabel.textContent = label;
+        if (pubReqRequester && !pubReqRequester.value) {
+            try {
+                pubReqRequester.value = localStorage.getItem(REQUESTER_NICK_KEY) || '';
+            } catch (err) {}
+        }
+        if (pubReqMessage && !keepMessage) pubReqMessage.value = '';
+        pubReqModal.classList.add('open');
+        const target = pubReqRequester?.value && pubReqMessage ? pubReqMessage : pubReqRequester;
+        setTimeout(() => target?.focus(), 40);
+    }
+
+    document.addEventListener('click', async (event) => {
+        const btn = event.target.closest('[data-random-song-btn]');
+        if (!btn) return;
+        event.preventDefault();
+        if (btn.disabled) return;
+        const inModal = btn.dataset.randomSongBtn === 'modal' || !!btn.closest('#public-request-modal');
+        const params = window.__getPlaylistFilterParams?.() || new URLSearchParams();
+        if (inModal && pubReqSongId?.value) params.set('exclude_id', pubReqSongId.value);
+        btn.disabled = true;
+        try {
+            const url = btn.dataset.randomUrl || '/api/songs/random/';
+            const response = await fetch(`${url}?${params}`);
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                showToast(data.error || '추천곡을 불러오지 못했습니다.', 'amber');
+                return;
+            }
+            const { id, number, title, artist } = data.song;
+            const prefix = number == null ? '' : `#${String(number).padStart(3, '0')} `;
+            const label = prefix + title + (artist ? ` — ${artist}` : '');
+            if (pubReqModal) {
+                openPublicRequest(id, label, inModal);
+                if (data.already_played_today) showToast('오늘 이미 연주 완료된 곡입니다.', 'amber');
+            } else {
+                showToast(`추천곡: ${label}`);
+            }
+        } catch (err) {
+            showToast('추천곡을 불러오지 못했습니다.', 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
     if (pubReqModal && pubReqForm && pubReqRequester) {
         function closePubReqModal() {
             pubReqModal.classList.remove('open');
@@ -2417,19 +2469,7 @@
             const songId = btn.dataset.songId || '';
             const songTitle = btn.dataset.songTitle || '';
             const songArtist = btn.dataset.songArtist || '';
-            if (pubReqSongId) pubReqSongId.value = songId;
-            if (pubReqSongLabel) {
-                pubReqSongLabel.textContent = songArtist ? `${songTitle} — ${songArtist}` : songTitle;
-            }
-            try {
-                const savedNick = localStorage.getItem(REQUESTER_NICK_KEY);
-                if (savedNick && !pubReqRequester.value) {
-                    pubReqRequester.value = savedNick;
-                }
-            } catch (err) {}
-            if (pubReqMessage) pubReqMessage.value = '';
-            pubReqModal.classList.add('open');
-            setTimeout(() => (pubReqRequester.value ? pubReqMessage : pubReqRequester).focus(), 40);
+            openPublicRequest(songId, songArtist ? `${songTitle} — ${songArtist}` : songTitle);
         });
 
         if (pubReqCancel) pubReqCancel.addEventListener('click', closePubReqModal);

@@ -5,6 +5,7 @@ import urllib.request
 from django.core.cache import cache
 from django.db import transaction
 from django.db.utils import OperationalError, ProgrammingError
+from django.utils import timezone
 
 from playlist.models import SiteSetting
 
@@ -96,8 +97,10 @@ def get_live_state(force_refresh=False):
     """SiteSetting과 치지직 API 캐시를 종합해 최종 방송 상태(is_live)와 설정을 반환합니다."""
     try:
         with transaction.atomic():
-            stream_cfg = SiteSetting.get_solo().to_stream_dict()
+            setting = SiteSetting.get_solo()
+            stream_cfg = setting.to_stream_dict()
     except (OperationalError, ProgrammingError):
+        setting = None
         stream_cfg = SiteSetting.get_stream_defaults()
 
     chzzk_channel_id = stream_cfg['chzzk_channel_id']
@@ -125,7 +128,23 @@ def get_live_state(force_refresh=False):
         }
 
     is_live = bool(manual_live_override or (auto_detect_live and chzzk_info['live']))
+    recent_reset_triggered = False
+    if setting and setting.was_live != is_live and (is_live or chzzk_info['status'] != 'error'):
+        # Lock only after the network call and recheck concurrent polls/settings changes.
+        with transaction.atomic():
+            setting = SiteSetting.objects.select_for_update().get(pk=setting.pk)
+            if setting.was_live != is_live and setting.to_stream_dict() == stream_cfg:
+                setting.was_live = is_live
+                fields = ['was_live', 'updated_at']
+                if not is_live:
+                    setting.recent_requests_reset_at = timezone.now()
+                    fields.append('recent_requests_reset_at')
+                    recent_reset_triggered = True
+                setting.save(update_fields=fields)
+    reset_at = setting.recent_requests_reset_at if setting else None
     return {
+        'recent_requests_reset_at': reset_at.isoformat() if reset_at else None,
+        'recent_reset_triggered': recent_reset_triggered,
         'is_live': is_live,
         'manual_live_override': manual_live_override,
         'auto_detect_live': auto_detect_live,

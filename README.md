@@ -102,11 +102,11 @@ flowchart TD
     ├── urls.py                       # 인증, 공개, CRUD, 일괄 변경, 악보 관리 라우팅
     ├── views.py                      # 4단계 권한 데코레이터, CRUD, AJAX, 일괄 처리 뷰 로직
     ├── utils.py                      # can_manage_stream / can_edit_playlist / can_view_sheets 4단계 권한 통합 헬퍼
-    ├── context_processors.py         # 전 템플릿 can_manage_stream, can_edit_playlist, can_view_sheets, site_name, is_live, auto_approve_requests 컨텍스트 프로세서
-    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스·복합 필터/검색/정렬/URL 동기화·app.js 통합·/healthz/·PG 방어·곡 번호 검색 테스트 (36개)
+    ├── context_processors.py         # 전 템플릿 can_manage_stream, can_edit_playlist, can_view_sheets, site_name, static_version, is_live, auto_approve_requests 컨텍스트 프로세서
+    ├── tests.py                      # 시드/권한/CRUD/악보/일괄/보안/카테고리/메모·PDF/AI스캔/장르/승인·방송API·오버레이·사이트설정·테마·치지직 감지·Admin 사용자 추가·4단계 권한 매트릭스·복합 필터/검색/정렬/URL 동기화·app.js 통합·/healthz/·PG 방어·곡 번호 검색·오늘 연주 완료/중복 차단/랜덤 선곡/대기열 순서 변경/방송 OFF 자동 리셋 테스트 (46개)
     ├── services/
     │   ├── __init__.py
-    │   ├── chzzk.py                  # 치지직(CHZZK) live-status 감지 서비스 (urllib.request + 60초 캐싱)
+    │   ├── chzzk.py                  # 치지직(CHZZK) live-status 감지 서비스 (urllib.request + 60초 캐싱 + LIVE ON→OFF 최근 처리 내역 자동 리셋)
     │   └── sheet_scanner.py          # pypdf 1페이지 PDF 추출 + Gemini Helium BPM·Key 추출 서비스
     ├── templatetags/
     │   ├── __init__.py
@@ -120,7 +120,8 @@ flowchart TD
     │   ├── 0006_songrequest_userprofile.py # UserProfile(악보 승인) 및 SongRequest(신청곡) 추가
     │   ├── 0007_overlaysetting.py        # OBS 오버레이 커스텀 설정(OverlaySetting) 추가
     │   ├── 0008_sitesetting.py           # 동적 사이트 이름 설정(SiteSetting) 추가
-    │   └── 0009_sitesetting_auto_approve_requests_and_more.py # 치지직 방송 감지/승인 모드 필드 및 SongRequest PENDING 추가
+    │   ├── 0009_sitesetting_auto_approve_requests_and_more.py # 치지직 방송 감지/승인 모드 필드 및 SongRequest PENDING 추가
+    │   └── 0010_sitesetting_recent_requests_reset_at_and_more.py # Song play_count/last_played_at, SongRequest queue_order/play_counted/completed_at, SiteSetting was_live/recent_requests_reset_at 추가
     ├── management/commands/
     │   └── seed_songs.py             # 선택 사항 샘플 2곡 멱등 적재 커맨드 (get_or_create)
     ├── templates/playlist/
@@ -162,6 +163,8 @@ erDiagram
         TextField memo "연주 메모 / 합주 주의사항"
         BooleanField is_setlist "셋리스트 즐겨찾기"
         BooleanField is_ai_scanned "AI 스캔 완료 여부 (곡당 1회 제한)"
+        PositiveIntegerField play_count "누적 연주 횟수"
+        DateTimeField last_played_at "마지막 연주 시각 (nullable)"
         DateTimeField created_at "등록일"
         DateTimeField updated_at "수정일"
     }
@@ -184,7 +187,10 @@ erDiagram
         CharField song_title "자유 신청곡 제목"
         CharField requester "시청자 닉네임"
         CharField message "신청 메모"
-        CharField status "WAITING | PLAYING | DONE | SKIPPED"
+        CharField status "PENDING | WAITING | PLAYING | DONE | SKIPPED"
+        PositiveIntegerField queue_order "대기열 표시 순서"
+        BooleanField play_counted "연주 횟수 반영 여부"
+        DateTimeField completed_at "처리 시각 (nullable)"
         DateTimeField created_at "신청 일시"
     }
     OverlaySetting {
@@ -228,12 +234,16 @@ erDiagram
 | `/song/<pk>/edit/` | GET/POST | `song_edit` (`playlist:song_edit`) | 하위 관리자 이상 (`can_edit_playlist`) | 곡 정보 수정 + 추가 업로드 + 등록 악보 인라인/일괄 관리 |
 | `/song/<pk>/delete/` | GET/POST | `song_delete` (`playlist:song_delete`) | 하위 관리자 이상 (`can_edit_playlist`) | 곡 및 연결된 모든 악보 파일/레코드 영구 삭제 |
 | `/sheets/<sheet_id>/file/` | GET | `sheet_file` (`playlist:sheet_file`) | 승인/스태프 (`404` 은닉) | 보호된 악보 파일 스트리밍 (`FileResponse`, `?download=1` 첨부 다운로드, 미승인 시 `Http404`) |
-| `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (제목·아티스트·곡 번호 `12`/`#12`, 정확한 번호 우선, 상위 10곡, 악보 정보 미포함 JSON) |
-| `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING` 신청곡 큐 + `settings`(OBS 오버레이 설정) JSON |
+| `/api/songs/search/` | GET | `api_songs_search` (`playlist:api_songs_search`) | 공개 | 방송용 곡 검색 (제목·아티스트·곡 번호 `12`/`#12`/`12번`, 정확한 번호 우선, 상위 10곡, 악보 정보 미포함 JSON) |
+| `/api/songs/random/` | GET | `api_songs_random` (`playlist:api_songs_random`) | 공개 | 시청자용 랜덤 추천곡 1곡 반환 (현재 필터 적용, 오늘 완료·대기열 우선 제외, 악보 정보 미노출 JSON) |
+| `/api/requests/queue/` | GET | `api_requests_queue` (`playlist:api_requests_queue`) | 공개 | 현재 `PLAYING`/`WAITING`(`queue_order` 순) 신청곡 큐 + `settings`(OBS 오버레이 설정) JSON |
 | `/api/requests/add/` | POST | `api_requests_add` (`playlist:api_requests_add`) | `X-API-Key` / 최고 관리자 (`is_superuser`) | 방송 신청곡 등록 (`@csrf_exempt`, 플레이리스트 자동 매칭) |
-| `/api/requests/public-add/` | POST | `api_requests_public_add` (`playlist:api_requests_public_add`) | 공개 (방송 중 한정) | 비로그인 방문자 곡 신청 (30초 쿨타임, 자동=`WAITING`/수동=`PENDING` 분기) |
-| `/api/stream-settings/` | POST | `api_stream_settings` (`playlist:api_stream_settings`) | **최고 관리자 (`is_superuser`, 항상 403)** | 치지직 채널 ID·자동 감지·수동 강제 ON·자동/수동 승인 모드 저장 |
-| `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 최고 관리자 (`is_superuser`) | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING`) |
+| `/api/requests/public-add/` | POST | `api_requests_public_add` (`playlist:api_requests_public_add`) | 공개 (방송 중 한정) | 비로그인 방문자 곡 신청 (오늘 이미 연주 완료된 곡 `409` 차단, 30초 쿨타임, 자동=`WAITING`/수동=`PENDING` 분기) |
+| `/api/requests/reorder/` | POST | `api_requests_reorder` (`playlist:api_requests_reorder`) | **최고 관리자 (`is_superuser`, CSRF 필수)** | 대기열 드래그 앤 드롭 순서(`queue_order`) 저장 (관리자 화면·OBS 오버레이 동시 반영) |
+| `/api/requests/recent/reset/` | POST | `api_requests_recent_reset` (`playlist:api_requests_recent_reset`) | **최고 관리자 (`is_superuser`, CSRF 필수)** | '최근 처리된 곡' 목록 수동 리셋(`recent_requests_reset_at` 갱신, `play_count` 보존) |
+| `/api/requests/poll/` | GET | `api_requests_poll` (`playlist:api_requests_poll`) | **최고 관리자 (`is_superuser`, 항상 403)** | 관리 대시보드 5초 폴링용(새 신청곡 알림음 트리거·세션 카운트·방송 ON→OFF 자동 리셋 동기화) |
+| `/api/stream-settings/` | POST | `api_stream_settings` (`playlist:api_stream_settings`) | **최고 관리자 (`is_superuser`, 항상 403)** | 치지직 채널 ID·자동 감지·수동 강제 ON·자동/수동 승인 모드 저장 (방송 `ON → OFF` 시 최근 처리 내역 자동 리셋) |
+| `/api/requests/<req_id>/status/` | POST | `api_request_status` (`playlist:api_request_status`) | `X-API-Key` / 최고 관리자 (`is_superuser`) | 신청곡 상태 변경 (`PLAYING`/`DONE`/`SKIPPED`/`WAITING` — `DONE` 시 `play_count`/`last_played_at` 1회 반영) |
 | `/api/overlay/settings/` | POST | `api_overlay_settings` (`playlist:api_overlay_settings`) | **최고 관리자 (`is_superuser`, 항상 403)** | OBS 오버레이 위치·여백·색상·투명도·글자 크기·표시 곡 수 검증/저장 |
 | `/api/site-settings/` | POST | `api_site_settings` (`playlist:api_site_settings`) | **최고 관리자 (`is_superuser`, 항상 403)** | 동적 `site_name` 검증/저장 (`is_staff`만 있는 계정·비로그인 `403`) |
 | `/requests/manage/` | GET | `request_manage` (`playlist:request_manage`) | **최고 관리자 (`is_superuser`)** | 방송용 신청곡 큐 관리 대시보드 + OBS 오버레이 커스텀·실시간 미리보기 |
@@ -392,12 +402,12 @@ python manage.py test playlist -v 2
 
 | 항목 | 결과 |
 | --- | --- |
-| 호스트 SQLite 검증 | 총 **36개** — **통과(OK) 36** / 실패 0 / 오류 0 / 스킵 0 (`21.169s`, `check` 통과) |
-| Docker PostgreSQL 16 검증 | 총 **35개** — **통과(OK) 34** / 실패 0 / 오류 0 / 스킵 1 (`6.679s`, `python:3.11-slim` 이미지에 Node.js 미포함으로 `app.js` 테스트 1건만 스킵 — 직전 검증 기준) |
-| GitHub Actions 이중 DB CI | `.github/workflows/ci.yml` — `ubuntu-latest` + Node.js 20 환경에서 SQLite·PostgreSQL 16 **모두 36/36 (`skipped=0`)** 및 `check --deploy`(`security.W019`만 허용) 자동 검증 |
+| 호스트 SQLite 검증 | 총 **46개** — **통과(OK) 46** / 실패 0 / 오류 0 / 스킵 0 (`11.732s`, `check`·`makemigrations --check` 통과) |
+| Docker PostgreSQL 16 검증 | 총 **35개** — **통과(OK) 34** / 실패 0 / 오류 0 / 스킵 1 (`6.679s`, `python:3.11-slim` 이미지에 Node.js 미포함으로 `app.js` 테스트 1건만 스킵 — 이전 기준) |
+| GitHub Actions 이중 DB CI | `.github/workflows/ci.yml` — `ubuntu-latest` + Node.js 20 환경에서 SQLite·PostgreSQL 16 **모두 46/46 (`skipped=0`)** 및 `check --deploy`(`security.W019`만 허용) 자동 검증 |
 | 외부 API 처리 | **실제 외부 호출 없음 (전부 Mock 처리)** — Gemini(`google.genai.Client`, `scan_song_sheet`)와 치지직(`urllib.request.urlopen`) 모두 `unittest.mock.patch`로 격리 |
 
-[tests.py](playlist/tests.py)는 다음 36개 항목을 검증합니다.
+[tests.py](playlist/tests.py)는 다음 46개 항목을 검증합니다.
 1. `seed_songs` 샘플 2곡 적재 및 중복 방지(멱등성)
 2. 비로그인 읽기 전용 UI 노출 및 편집 URL 리다이렉트·AJAX `403 JSON` 차단
 3. 관리자 로그인 / Django 5.x `POST` 로그아웃 / 곡 CRUD 전체 흐름
@@ -433,7 +443,8 @@ python manage.py test playlist -v 2
 33. `has_sheets=1` 4단계 권한별 은닉/노출 및 다중 악보 곡 `sheet_count` 중복 행 방지 검증
 34. Node.js 기반 실제 `app.js` 클라이언트 통합 테스트(복합 필터·검색·정렬·타이브레이커·URL 해시/쿼리 동기화·서버 필터 초기 로드 시 검색어 지우기/300ms 디바운스/`Enter` 재조회·통계 숏컷 검색어 초기화·비로그인 `has_sheets` URL 제거)
 35. `/healthz/` 경량 DB 헬스체크(`200 ok` / `503 error`), 싱글톤 Admin(`OverlaySetting`/`SiteSetting`) 2번째 객체 생성 차단, 악보 `order` PostgreSQL 32비트 정수 상한 검증(`0`, `-1`, `2147483648`, `bool` 거부) 및 `transaction.atomic()` savepoint 방어 검증
-36. 메인 플레이리스트(`/`, SSR 및 `app.js`)·`/api/songs/search/`·신청곡 매칭의 곡 번호(`Song.number`: `12`, `#12`, `#012`, `0`, `#000`) 검색, 정확한 번호 일치 상단 우선 정렬, 숫자 포함 제목·아티스트 `OR` 검색, 없는 번호·비숫자·32비트 초과 정수 안전 빈 결과 및 악보 정보 미노출 검증
+36. 메인 플레이리스트(`/`, SSR 및 `app.js`)·`/api/songs/search/`·신청곡 매칭의 곡 번호(`Song.number`: `12`, `#12`, `#012`, `0`, `#000`, `# 12`, `12번`) 검색, 정확한 번호 일치 상단 우선 정렬, 숫자 포함 제목·아티스트 `OR` 검색, 정적 파일 `?v=` 캐시 버스터, 없는 번호·비숫자·32비트 초과 정수 안전 빈 결과 및 악보 정보 미노출 검증
+37–46. `RequestFeatureTests` (10개): 연주 완료(`DONE`) 시 `play_count`/`last_played_at` 기록 및 `다시 대기` 후 재완료 중복 카운트 방지, 당일 연주 완료 곡 재신청 `409` 차단(쿨타임 미소비), 레거시 `DONE`·로컬 날짜 기준 처리, `/api/songs/random/` 필터 연동·오늘 완료/대기열 우선 제외·폴백·비로그인 악보 은닉, `/api/requests/reorder/` 4단계 권한(`403`)·CSRF 강제·부분 순서 보존 및 OBS `/api/requests/queue/` 반영, 방송 `ON → OFF`(수동 OFF & 치지직 자동 감지 `OPEN → CLOSE`) 최근 처리 내역 자동 리셋(`play_count` 보존) 및 치지직 일시 오류 오리셋 방지, `/api/requests/recent/reset/` 수동 리셋 & `/api/requests/poll/` 폴링, 신규 Studio Clean UI 컨트롤(`랜덤 추천곡`, `오늘 완료`, 알림음 Mute 토글, 드래그 핸들, `내역 리셋`) 렌더링 검증
 
 ### PythonAnywhere 배포 (기본 1인 상시 운영 — WSGI + SQLite)
 별도 서버 비용 없이 1인 개인 플레이리스트를 상시 운영할 수 있는 기본 호스팅 구성입니다. 상세 배포, 보안 설정 및 재배포 절차는 [DEPLOY_PYTHONANYWHERE.md](DEPLOY_PYTHONANYWHERE.md)를 참고해 주세요.

@@ -174,9 +174,27 @@
     <div id="public-request-modal" class="confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="public-request-title">
         <div class="glass-card confirm-dialog">
             <h3 id="public-request-title">곡 신청하기</h3>
-            <p style="margin-bottom: 12px;">
-                선택곡: <strong id="pub-req-song-label" style="color: var(--fg);"></strong>
-            </p>
+            <div class="modal-song-row">
+                <p class="modal-song-text">
+                    선택곡: <strong id="pub-req-song-label" style="color: var(--fg);"></strong>
+                </p>
+                <button
+                    type="button"
+                    id="pub-req-random-btn"
+                    class="btn btn-secondary btn-sm btn-random-pick"
+                    data-random-song-btn="modal"
+                    data-random-url="{% url 'playlist:api_songs_random' %}"
+                >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                        <polyline points="16 3 21 3 21 8"/>
+                        <line x1="4" y1="20" x2="21" y2="3"/>
+                        <polyline points="21 16 21 21 16 21"/>
+                        <line x1="15" y1="15" x2="21" y2="21"/>
+                        <line x1="4" y1="4" x2="9" y2="9"/>
+                    </svg>
+                    <span>랜덤 추천곡</span>
+                </button>
+            </div>
             <form id="public-request-form" data-request-url="{% url 'playlist:api_requests_public_add' %}">
                 <input type="hidden" id="pub-req-song-id" value="">
                 <div class="form-group" style="margin-bottom: 12px;">

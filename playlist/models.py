@@ -7,6 +7,7 @@ from django.db.models.signals import post_save
 from django.db.utils import OperationalError, ProgrammingError
 from django.dispatch import receiver
 from django.urls import reverse
+from django.utils import timezone
 
 
 ALLOWED_SHEET_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'webp']
@@ -103,6 +104,13 @@ class Song(models.Model):
         JPOP = 'JPOP', 'J-POP'
         POP = 'POP', 'POP'
         OTHER = 'OTHER', '기타'
+
+    play_count = models.PositiveIntegerField(default=0, verbose_name='누적 연주 횟수')
+    last_played_at = models.DateTimeField(null=True, blank=True, verbose_name='마지막 연주 시각')
+
+    @property
+    def is_played_today(self):
+        return self.last_played_at is not None and timezone.localdate(self.last_played_at) == timezone.localdate()
 
     number = models.PositiveIntegerField(
         null=True,
@@ -314,6 +322,9 @@ class SongRequest(models.Model):
         verbose_name='상태',
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='신청 시각')
+    queue_order = models.PositiveIntegerField(default=0, verbose_name='대기열 순서')
+    play_counted = models.BooleanField(default=False, verbose_name='연주 횟수 반영 여부')
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name='처리 시각')
 
     class Meta:
         ordering = ['created_at', 'id']
@@ -396,6 +407,8 @@ class OverlaySetting(models.Model):
 
 
 class SiteSetting(models.Model):
+    was_live = models.BooleanField(default=False, verbose_name='직전 방송 상태')
+    recent_requests_reset_at = models.DateTimeField(null=True, blank=True, verbose_name='최근 처리 내역 리셋 시각')
     site_name = models.CharField(
         max_length=100,
         default='My Playlist',

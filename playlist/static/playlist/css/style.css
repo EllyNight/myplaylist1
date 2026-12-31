@@ -1151,6 +1151,50 @@ button, input, select, textarea {
     white-space: nowrap;
 }
 
+.song-request-btn.is-played-today {
+    color: var(--fg-muted);
+    border-color: var(--border);
+    background: var(--bg-subtle);
+    cursor: not-allowed;
+    opacity: 0.78;
+}
+
+.badge-played-today {
+    border: 1px solid var(--accent-border);
+    background: var(--accent-bg);
+    color: var(--accent);
+    border-radius: var(--r-2);
+    font-weight: 600;
+}
+
+.btn-random-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--r-2);
+    white-space: nowrap;
+}
+
+.modal-song-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-2);
+    background: var(--bg-subtle);
+}
+
+.modal-song-text {
+    margin: 0;
+    font-size: 0.82rem;
+    min-width: 0;
+    flex: 1 1 180px;
+}
+
 /* Grid View Mode */
 .songs-container.view-grid {
     display: grid;
@@ -1433,6 +1477,46 @@ button, input, select, textarea {
     padding-bottom: 12px;
     margin-bottom: 14px;
     border-bottom: 1px solid var(--border);
+}
+
+.page-head-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.page-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.req-sound-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--r-2);
+    white-space: nowrap;
+}
+
+.req-sound-btn .sound-icon-off {
+    display: none;
+}
+
+.req-sound-btn.is-muted {
+    color: var(--fg-muted);
+    border-color: var(--border);
+    background: var(--bg-subtle);
+}
+
+.req-sound-btn.is-muted .sound-icon-on {
+    display: none;
+}
+
+.req-sound-btn.is-muted .sound-icon-off {
+    display: inline-block;
 }
 
 .page-head-title {
@@ -2095,6 +2179,56 @@ button, input, select, textarea {
 
 .req-card-muted {
     color: var(--fg-muted);
+}
+
+.req-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.req-section-hint {
+    font-size: 0.74rem;
+    color: var(--fg-muted);
+}
+
+.req-info-with-handle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 220px;
+}
+
+.req-drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-2);
+    color: var(--fg-muted);
+    background: var(--bg-subtle);
+    cursor: grab;
+    flex-shrink: 0;
+}
+
+.req-card-draggable:active .req-drag-handle {
+    cursor: grabbing;
+}
+
+.req-card-draggable.is-dragging {
+    opacity: 0.45;
+    border-color: var(--border-strong);
+}
+
+.req-card-draggable.is-drag-over {
+    border-top: 2px solid var(--accent);
+    background: var(--accent-bg);
 }
 
 .pending-section {

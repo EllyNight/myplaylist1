@@ -17,7 +17,7 @@ from django.db.utils import OperationalError
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -2091,6 +2091,246 @@ class PlaylistAppTests(TestCase):
         )
         self.assertEqual(r_req.status_code, 201)
         self.assertEqual(r_req.json()['request']['song_id'], song_12.pk)
+
+
+class RequestFeatureTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = User.objects.create_superuser(username='manager')
+        cls.viewer = User.objects.create_user(username='viewer')
+        cls.staff = User.objects.create_user(username='staff', is_staff=True)
+        cls.song = Song.objects.create(title='Blue', artist='Moon', number=12)
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.client.force_login(self.manager)
+
+    def request_song(self, status='WAITING', **kwargs):
+        return SongRequest.objects.create(
+            song=self.song, song_title=self.song.title, requester='listener', status=status, **kwargs,
+        )
+
+    def change(self, row, status):
+        response = self.client.post(f'/api/requests/{row.pk}/status/', {'status': status})
+        self.assertEqual(response.status_code, 200)
+        row.refresh_from_db()
+        self.assertEqual(row.status, status)
+
+    def manual(self, live):
+        response = self.client.post('/api/stream-settings/', {'manual_live_override': live})
+        self.assertEqual(response.status_code, 200)
+        return response.json()['state']
+
+    def test_done_once_and_duplicate_does_not_consume_cooldown(self):
+        self.manual(True)
+        row = self.request_song('PENDING')
+        self.assertFalse(self.song.is_played_today)
+        self.change(row, 'DONE')
+        self.song.refresh_from_db()
+        self.assertTrue(row.play_counted)
+        self.assertEqual(row.completed_at, self.song.last_played_at)
+        self.assertTrue(self.song.is_played_today)
+        self.assertEqual(self.song.play_count, 1)
+        self.change(row, 'WAITING')
+        self.assertEqual(row.queue_order, 1)
+        self.change(row, 'DONE')
+        self.song.refresh_from_db()
+        self.assertEqual(self.song.play_count, 1)
+        self.client.logout()
+        url = '/api/requests/public-add/'
+        response = self.client.post(url, {'requester': 'fan', 'song_id': self.song.pk})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {
+            'ok': False, 'error': '오늘 이미 연주 완료된 곡입니다.', 'already_played_today': True,
+        })
+        response = self.client.post(url, {'requester': 'fan', 'query': 'another song'})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['request']['queue_order'], 1)
+
+    def test_legacy_done_and_local_date_precedence(self):
+        self.manual(True)
+        row = self.request_song('DONE')
+        self.assertTrue(self.pick()['already_played_today'])
+        response = self.client.post('/api/requests/public-add/', {'requester': 'fan', 'query': 'Blue'})
+        self.assertEqual(response.status_code, 409)
+        row.completed_at = timezone.now() - timedelta(days=1)
+        row.save()
+        self.assertFalse(self.pick()['already_played_today'])
+        Song.objects.filter(pk=self.song.pk).update(last_played_at=timezone.now())
+        self.assertTrue(self.pick()['already_played_today'])
+
+    def pick(self, **filters):
+        response = self.client.get('/api/songs/random/', filters)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(set(data), {'ok', 'song', 'already_played_today'})
+        self.assertEqual(set(data['song']), {'id', 'title', 'artist', 'key', 'bpm', 'genre', 'number'})
+        return data
+
+    def test_studio_clean_request_controls(self):
+        self.manual(True)
+        Song.objects.filter(pk=self.song.pk).update(last_played_at=timezone.now())
+        self.request_song()
+
+        home = self.client.get('/')
+        self.assertContains(home, 'id="playlist-random-btn"')
+        markup = home.content.decode()
+        self.assertRegex(markup, r'<span[^>]*badge-played-today[^>]*>오늘 완료</span>')
+        self.assertRegex(markup, r'<button[^>]*\sdisabled\b[^>]*>오늘 완료</button>')
+        self.assertRegex(markup, r'<button[^>]*id="pub-req-random-btn"[^>]*data-random-song-btn="modal"')
+
+        manage = self.client.get('/requests/manage/')
+        for hook in ('req-sound-toggle', 'waiting-queue-list', 'req-recent-reset-btn'):
+            self.assertContains(manage, f'id="{hook}"')
+        self.assertContains(manage, 'class="req-drag-handle"')
+
+    def test_random_filters_and_sheet_stealth(self):
+        target = Song.objects.create(
+            title='Red', artist='Star', number=42, category=Song.Category.PIANO_VOCAL,
+            genre='JPOP', status='READY', is_setlist=True,
+        )
+        SheetMusic.objects.create(song=target, file='private.pdf', label='secret')
+        filters = dict(q='#042', genre='JPOP', category='VOCAL,PIANO', status='READY', setlist=1)
+        for key, value in filters.items():
+            self.assertEqual(self.pick(**{key: value})['song']['id'], target.pk)
+        self.assertEqual(self.pick(**filters)['song']['number'], 42)
+        self.assertEqual(self.pick(genre='UNSET')['song']['id'], self.song.pk)
+        self.assertEqual(self.pick(has_sheets=1, exclude_id=target.pk)['song']['id'], target.pk)
+        empty = self.client.get('/api/songs/random/', {**filters, 'category': 'BAND,VOCAL'})
+        self.assertEqual(empty.status_code, 404)
+        self.assertEqual(empty.json()['error'], '현재 조건에 해당하는 곡이 없습니다.')
+        self.client.logout()
+        for user in (None, self.viewer):
+            if user:
+                self.client.force_login(user)
+            self.assertEqual(self.pick(q='Blue', has_sheets=1)['song']['id'], self.song.pk)
+
+    def test_random_priorities_exclusion_and_fallback(self):
+        self.request_song('DONE')
+        queued = Song.objects.create(title='Queued', artist='Band')
+        row = SongRequest.objects.create(song=queued, requester='fan', status='PENDING')
+        fresh = Song.objects.create(title='Fresh', artist='Band')
+        for status in ('PENDING', 'WAITING', 'PLAYING'):
+            row.status = status
+            row.save()
+            self.assertEqual(self.pick(exclude_id=fresh.pk)['song']['id'], fresh.pk)
+        Song.objects.filter(pk=fresh.pk).update(last_played_at=timezone.now())
+        self.assertEqual(self.pick(exclude_id=2**40)['song']['id'], queued.pk)
+        queued.last_played_at = timezone.now()
+        queued.save()
+        data = self.pick(q='Band', exclude_id=fresh.pk)
+        self.assertEqual(data['song']['id'], queued.pk)
+        self.assertTrue(data['already_played_today'])
+
+    def test_manager_permissions_and_csrf(self):
+        self.client.logout()
+        for user in (None, self.viewer, self.staff):
+            if user:
+                self.client.force_login(user)
+            self.assertEqual(self.client.get('/api/requests/poll/').status_code, 403)
+            for endpoint in ('reorder', 'recent/reset'):
+                self.assertEqual(self.client.post(f'/api/requests/{endpoint}/').status_code, 403)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.manager)
+        for endpoint in ('reorder', 'recent/reset'):
+            self.assertEqual(strict.post(f'/api/requests/{endpoint}/').status_code, 403)
+
+    def reorder(self, order):
+        return self.client.post('/api/requests/reorder/', {'order': order}, content_type='application/json')
+
+    def test_reorder_validation_partial_order_and_obs(self):
+        legacy = self.request_song()
+        a = self.request_song(queue_order=1)
+        b = self.request_song(queue_order=2)
+        pending = self.request_song('PENDING')
+        playing = self.request_song('PLAYING')
+        for order in (None, [], '1', [True], [0], [-1], [1.0], ['1'], [[]], [2**31],
+                      [a.pk, a.pk], [pending.pk], [a.pk, playing.pk], [999999]):
+            self.assertEqual(self.reorder(order).status_code, 400)
+        expected = [b.pk, a.pk, legacy.pk]
+        response = self.reorder([b.pk])
+        self.assertEqual(response.status_code, 200)
+        for data in (response.json(), self.client.get('/api/requests/queue/').json()):
+            self.assertEqual([r['id'] for r in data['waiting']], expected)
+            self.assertEqual([r['queue_order'] for r in data['waiting']], [1, 2, 3])
+        context = self.client.get('/requests/manage/').context
+        self.assertEqual([r.pk for r in context['waiting_requests']], expected)
+        poll = self.client.get('/api/requests/poll/').json()
+        self.assertEqual(poll['waiting_ids'], expected)
+        self.assertEqual(poll['pending_ids'], [pending.pk])
+        self.assertCountEqual(poll['active_request_ids'], [pending.pk, playing.pk, *expected])
+        self.assertEqual(poll['counts'], dict(waiting=3, pending=1, playing=1, done=0, skipped=0))
+        added = self.client.post('/api/requests/add/', {'requester': 'fan', 'query': 'Blue'})
+        self.assertEqual(added.json()['request']['queue_order'], 4)
+
+    def assert_history_reset(self, played_at):
+        context = self.client.get('/requests/manage/').context
+        self.assertIsNotNone(context['recent_requests_reset_at'])
+        self.assertEqual(context['recent_requests'], [])
+        self.assertEqual(context['counts']['done'], 0)
+        self.assertEqual(context['counts']['skipped'], 0)
+        self.song.refresh_from_db()
+        self.assertEqual(self.song.play_count, 1)
+        self.assertEqual(self.song.last_played_at, played_at)
+
+    def test_manual_off_resets_once_without_erasing_plays(self):
+        self.manual(True)
+        row = self.request_song()
+        self.change(row, 'DONE')
+        self.request_song('SKIPPED')
+        self.assertEqual(len(self.client.get('/requests/manage/').context['recent_requests']), 2)
+        state = self.manual(False)
+        self.assertTrue(state['recent_reset_triggered'])
+        self.assert_history_reset(row.completed_at)
+        again = self.manual(False)
+        self.assertFalse(again['recent_reset_triggered'])
+        self.assertEqual(again['recent_requests_reset_at'], state['recent_requests_reset_at'])
+        self.assertTrue(self.pick()['already_played_today'])
+
+    def test_reset_poll_and_completion_order(self):
+        old = self.request_song('DONE')
+        self.request_song('SKIPPED')
+        response = self.client.post('/api/requests/recent/reset/')
+        self.assertEqual(response.status_code, 200)
+        poll = self.client.get('/api/requests/poll/').json()
+        self.assertEqual(poll['recent_requests_reset_at'], response.json()['recent_requests_reset_at'])
+        self.assertEqual(poll['counts']['done'], 0)
+        self.assertEqual(poll['counts']['skipped'], 0)
+        legacy = self.request_song('DONE')
+        self.change(old, 'SKIPPED')
+        self.assertIsNotNone(old.completed_at)
+        self.assertFalse(old.play_counted)
+        context = self.client.get('/requests/manage/').context
+        self.assertEqual(context['recent_requests'], [old, legacy])
+        poll = self.client.get('/api/requests/poll/').json()
+        self.assertEqual(poll['counts'], context['counts'])
+        self.assertEqual(poll['counts']['done'], 1)
+        self.assertEqual(poll['counts']['skipped'], 1)
+
+    @patch('playlist.services.chzzk.urllib.request.urlopen')
+    def test_auto_close_after_temporary_error(self, urlopen):
+        setting = SiteSetting.get_solo()
+        setting.chzzk_channel_id = 'test-stream'
+        setting.save()
+        response = urlopen.return_value.__enter__.return_value
+        response.read.return_value = b'{"content":{"status":"OPEN"}}'
+        self.assertTrue(get_live_state()['is_live'])
+        row = self.request_song()
+        self.change(row, 'DONE')
+        invalidate_chzzk_cache(setting.chzzk_channel_id)
+        urlopen.side_effect = urllib.error.URLError('temporary')
+        poll = self.client.get('/api/requests/poll/').json()
+        self.assertIsNone(poll['recent_requests_reset_at'])
+        self.assertEqual(poll['counts']['done'], 1)
+        setting.refresh_from_db()
+        self.assertTrue(setting.was_live)
+        invalidate_chzzk_cache(setting.chzzk_channel_id)
+        urlopen.side_effect = None
+        response.read.return_value = b'{"content":{"status":"CLOSE"}}'
+        self.assert_history_reset(row.completed_at)
+        setting.refresh_from_db()
+        self.assertFalse(setting.was_live)
 
 
 class PlaylistMarkup(HTMLParser):

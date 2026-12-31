@@ -3,6 +3,7 @@ import hmac
 import ipaddress
 import json
 import os
+import random
 import re
 import time
 
@@ -13,12 +14,14 @@ from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Case, Count, F, IntegerField, Max, Q, Value, When
+from django.db.models.functions import Coalesce
 from django.db.utils import OperationalError, ProgrammingError
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
@@ -263,6 +266,7 @@ def _serialize_song_request(req):
     return {
         'id': req.pk,
         'song_id': req.song_id,
+        'queue_order': req.queue_order,
         'song_title': req.song.title if req.song else req.song_title,
         'artist': req.song.artist if req.song else '',
         'requester': req.requester,
@@ -329,8 +333,7 @@ def healthz(request):
 # Public Read-Only Views
 # ---------------------------------------------------------------------------
 
-def song_list(request):
-    allow_sheets = can_view_sheets(request.user)
+def _filtered_songs(request, allow_sheets):
     songs = Song.objects.annotate(sheet_count=Count('sheets')) if allow_sheets else Song.objects.all()
 
     q = request.GET.get('q', '').strip()
@@ -375,6 +378,17 @@ def song_list(request):
     if setlist:
         songs = songs.filter(is_setlist=True)
 
+    filters = {
+        'q': q, 'genre': genre, 'category': category, 'status': status,
+        'has_sheets': has_sheets, 'setlist': setlist, 'sort': sort,
+    }
+    return songs, filters, requested_parts, has_active_filter, parsed_number
+
+
+def song_list(request):
+    allow_sheets = can_view_sheets(request.user)
+    songs, filters, requested_parts, has_active_filter, parsed_number = _filtered_songs(request, allow_sheets)
+    sort = filters['sort']
     if sort == 'title':
         order_fields = ['title', 'id']
     elif sort == 'artist':
@@ -401,15 +415,7 @@ def song_list(request):
         'stats': _get_playlist_stats(include_sheets=allow_sheets),
         'server_filtered': has_active_filter,
         'initial_category_parts': requested_parts,
-        'initial_filters': {
-            'q': q,
-            'genre': genre,
-            'category': category,
-            'status': status,
-            'has_sheets': has_sheets,
-            'setlist': setlist,
-            'sort': sort,
-        },
+        'initial_filters': filters,
         'categories': Song.Category.choices,
         'genres': Song.Genre.choices,
         'statuses': Song.Status.choices,
@@ -1164,14 +1170,67 @@ def api_songs_search(request):
     )
 
 
+def _done_today(today):
+    return SongRequest.objects.filter(
+        Q(completed_at__date=today) | Q(completed_at__isnull=True, created_at__date=today),
+        status=SongRequest.Status.DONE,
+    )
+
+
+def _is_song_played_today(song):
+    return song is not None and (
+        song.is_played_today or _done_today(timezone.localdate()).filter(song=song).exists()
+    )
+
+
+@require_GET
+def api_songs_random(request):
+    songs, *_ = _filtered_songs(request, can_view_sheets(request.user))
+    ids = set(songs.order_by().values_list('pk', flat=True))
+    if not ids:
+        return JsonResponse({'ok': False, 'error': '현재 조건에 해당하는 곡이 없습니다.'}, status=404)
+
+    today = timezone.localdate()
+    played_today_ids = set(Song.objects.filter(
+        Q(last_played_at__date=today) | Q(pk__in=_done_today(today).values('song_id'))
+    ).order_by().values_list('pk', flat=True))
+    active_queue_ids = set(SongRequest.objects.filter(
+        status__in=(SongRequest.Status.PENDING, SongRequest.Status.WAITING, SongRequest.Status.PLAYING)
+    ).order_by().values_list('song_id', flat=True))
+    unplayed = ids - played_today_ids
+    candidates = (unplayed - active_queue_ids) or unplayed or ids
+    try:
+        exclude_id = int(request.GET.get('exclude_id', '0'))
+    except ValueError:
+        exclude_id = 0
+    if len(candidates) > 1 and 0 < exclude_id <= MAX_PG_INT32:
+        candidates.discard(exclude_id)
+    song = get_object_or_404(Song, pk=random.choice(list(candidates)))
+    return JsonResponse({
+        'ok': True,
+        'song': {**_serialize_song_public(song), 'number': song.number},
+        'already_played_today': song.pk in played_today_ids,
+    })
+
+
+def _waiting_requests_queryset():
+    return SongRequest.objects.filter(status=SongRequest.Status.WAITING).order_by(
+        Case(When(queue_order__gt=0, then=Value(0)), default=Value(1), output_field=IntegerField()),
+        'queue_order', 'created_at', 'id',
+    )
+
+
+def _next_waiting_queue_order():
+    last = _waiting_requests_queryset().aggregate(last=Max('queue_order'))['last'] or 0
+    return min(last + 1, MAX_PG_INT32)
+
+
 def api_requests_queue(request):
     """현재 PLAYING / WAITING 신청곡 목록을 순서대로 반환."""
     playing_qs = SongRequest.objects.select_related('song').filter(
         status=SongRequest.Status.PLAYING
     ).order_by('created_at', 'id')
-    waiting_qs = SongRequest.objects.select_related('song').filter(
-        status=SongRequest.Status.WAITING
-    ).order_by('created_at', 'id')
+    waiting_qs = _waiting_requests_queryset().select_related('song')
 
     playing = [_serialize_song_request(r) for r in playing_qs]
     waiting = [_serialize_song_request(r) for r in waiting_qs]
@@ -1334,6 +1393,7 @@ def api_requests_add(request):
         requester=requester,
         message=message,
         status=SongRequest.Status.WAITING,
+        queue_order=_next_waiting_queue_order(),
     )
     return JsonResponse({'ok': True, 'request': _serialize_song_request(req)}, status=201)
 
@@ -1428,8 +1488,12 @@ def api_requests_public_add(request):
             return JsonResponse({'ok': False, 'error': '신청할 곡을 선택하거나 제목을 입력해 주세요.'}, status=400)
         matched_song = _match_song_by_query(query)
 
-    song_title = matched_song.title if matched_song else query[:200]
+    if _is_song_played_today(matched_song):
+        return JsonResponse({
+            'ok': False, 'error': '오늘 이미 연주 완료된 곡입니다.', 'already_played_today': True,
+        }, status=409)
 
+    song_title = matched_song.title if matched_song else query[:200]
     auto_approve = bool(live_state['auto_approve_requests'])
     initial_status = SongRequest.Status.WAITING if auto_approve else SongRequest.Status.PENDING
     msg = (
@@ -1444,6 +1508,7 @@ def api_requests_public_add(request):
         requester=requester,
         message=message,
         status=initial_status,
+        queue_order=_next_waiting_queue_order() if auto_approve else 0,
     )
 
     cache.set(ip_key, now, PUBLIC_REQUEST_COOLDOWN_SECONDS)
@@ -1516,12 +1581,13 @@ def api_stream_settings(request):
 
 @csrf_exempt
 @require_POST
+@transaction.atomic
 def api_request_status(request, req_id):
     """방송 신청곡 상태 변경 API (X-API-Key 헤더 또는 관리자 세션 로그인 필요)."""
     if not _is_stream_api_authorized(request):
         return JsonResponse({'ok': False, 'error': '인증되지 않은 요청입니다.'}, status=403)
 
-    req = get_object_or_404(SongRequest.objects.select_related('song'), pk=req_id)
+    req = get_object_or_404(SongRequest.objects.select_for_update(), pk=req_id)
 
     if request.content_type and 'application/json' in request.content_type:
         try:
@@ -1539,13 +1605,104 @@ def api_request_status(request, req_id):
         return JsonResponse({'ok': False, 'error': '유효하지 않은 신청곡 상태입니다.'}, status=400)
 
     req.status = new_status
-    req.save(update_fields=['status'])
+    fields = ['status']
+    if new_status in (SongRequest.Status.DONE, SongRequest.Status.SKIPPED):
+        now = timezone.now()
+        req.completed_at = now
+        fields.append('completed_at')
+        if new_status == SongRequest.Status.DONE and req.song_id and not req.play_counted:
+            Song.objects.filter(pk=req.song_id).update(play_count=F('play_count') + 1, last_played_at=now)
+            req.play_counted = True
+            fields.append('play_counted')
+    elif new_status == SongRequest.Status.WAITING and not req.queue_order:
+        req.queue_order = _next_waiting_queue_order()
+        fields.append('queue_order')
+    req.save(update_fields=fields)
     return JsonResponse({'ok': True, 'request': _serialize_song_request(req)})
+
+
+@stream_api_login_required
+@require_POST
+def api_requests_reorder(request):
+    try:
+        payload = json.loads(request.body)
+    except ValueError:
+        payload = None
+    order = payload.get('order') if isinstance(payload, dict) else None
+    if (not isinstance(order, list) or not order
+            or any(type(pk) is not int or not 0 < pk <= MAX_PG_INT32 for pk in order)
+            or len(set(order)) != len(order)):
+        return JsonResponse({'ok': False, 'error': '유효하지 않은 대기열 순서입니다.'}, status=400)
+
+    with transaction.atomic():
+        # Lock only requests, not the nullable song side of the outer join.
+        rows = _waiting_requests_queryset().select_related('song').select_for_update(of=('self',))
+        waiting = {row.pk: row for row in rows}
+        if not waiting.keys() >= set(order):
+            return JsonResponse({'ok': False, 'error': '대기열이 변경되었습니다.'}, status=400)
+        ordered = [waiting.pop(pk) for pk in order]
+        ordered.extend(waiting.values())
+        for position, row in enumerate(ordered, 1):
+            row.queue_order = position
+        SongRequest.objects.bulk_update(ordered, ['queue_order'])
+    return JsonResponse({'ok': True, 'waiting': [_serialize_song_request(row) for row in ordered]})
+
+
+@stream_api_login_required
+@require_POST
+@transaction.atomic
+def api_requests_recent_reset(request):
+    setting = SiteSetting.get_solo()
+    setting.recent_requests_reset_at = timezone.now()
+    setting.save(update_fields=['recent_requests_reset_at', 'updated_at'])
+    return JsonResponse({
+        'ok': True,
+        'recent_requests_reset_at': setting.recent_requests_reset_at.isoformat(),
+        'message': '최근 처리된 곡 내역이 리셋되었습니다.',
+    })
+
+
+def _recent_requests(reset_at):
+    recent = SongRequest.objects.filter(status__in=(SongRequest.Status.DONE, SongRequest.Status.SKIPPED))
+    if reset_at:
+        recent = recent.filter(
+            Q(completed_at__gt=reset_at) | Q(completed_at__isnull=True, created_at__gt=reset_at)
+        )
+    return recent
+
+
+def _request_counts(pending, playing, waiting, recent):
+    return {
+        'pending': len(pending), 'playing': len(playing), 'waiting': len(waiting),
+        **recent.aggregate(
+            done=Count('pk', filter=Q(status=SongRequest.Status.DONE)),
+            skipped=Count('pk', filter=Q(status=SongRequest.Status.SKIPPED)),
+        ),
+    }
+
+
+@stream_api_login_required
+@require_GET
+def api_requests_poll(request):
+    stream_state = get_live_state()
+    reset_at_iso = stream_state.get('recent_requests_reset_at')
+    reset_at = parse_datetime(reset_at_iso or '')
+    pending = list(SongRequest.objects.filter(status=SongRequest.Status.PENDING).values_list('pk', flat=True))
+    playing = list(SongRequest.objects.filter(status=SongRequest.Status.PLAYING).values_list('pk', flat=True))
+    waiting = list(_waiting_requests_queryset().values_list('pk', flat=True))
+    return JsonResponse({
+        'ok': True, 'pending_ids': pending, 'waiting_ids': waiting,
+        'active_request_ids': [*pending, *playing, *waiting],
+        'counts': _request_counts(pending, playing, waiting, _recent_requests(reset_at)),
+        'stream_state': stream_state, 'recent_requests_reset_at': reset_at_iso,
+    })
 
 
 @stream_manager_required
 def request_manage(request):
     """방송용 신청곡 큐 관리 대시보드 (최고 관리자 로그인 필수)."""
+    stream_state = get_live_state()
+    reset_at = parse_datetime(stream_state.get('recent_requests_reset_at') or '')
     try:
         with transaction.atomic():
             pending_requests = list(
@@ -1558,23 +1715,12 @@ def request_manage(request):
                 .filter(status=SongRequest.Status.PLAYING)
                 .order_by('created_at', 'id')
             )
-            waiting_requests = list(
-                SongRequest.objects.select_related('song')
-                .filter(status=SongRequest.Status.WAITING)
-                .order_by('created_at', 'id')
-            )
+            waiting_requests = list(_waiting_requests_queryset().select_related('song'))
+            recent = _recent_requests(reset_at)
             recent_requests = list(
-                SongRequest.objects.select_related('song')
-                .filter(status__in=[SongRequest.Status.DONE, SongRequest.Status.SKIPPED])
-                .order_by('-created_at', '-id')[:20]
+                recent.select_related('song').order_by(Coalesce('completed_at', 'created_at').desc(), '-id')[:20]
             )
-            counts = {
-                'pending': len(pending_requests),
-                'playing': len(playing_requests),
-                'waiting': len(waiting_requests),
-                'done': SongRequest.objects.filter(status=SongRequest.Status.DONE).count(),
-                'skipped': SongRequest.objects.filter(status=SongRequest.Status.SKIPPED).count(),
-            }
+            counts = _request_counts(pending_requests, playing_requests, waiting_requests, recent)
     except (OperationalError, ProgrammingError):
         pending_requests = []
         playing_requests = []
@@ -1592,7 +1738,8 @@ def request_manage(request):
         'waiting_requests': waiting_requests,
         'recent_requests': recent_requests,
         'counts': counts,
-        'stream_state': get_live_state(),
+        'stream_state': stream_state,
+        'recent_requests_reset_at': reset_at,
         'overlay_settings': OverlaySetting.get_solo_dict(),
         'overlay_url': request.build_absolute_uri(reverse('playlist:request_overlay')),
     }

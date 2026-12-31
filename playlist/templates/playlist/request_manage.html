@@ -35,10 +35,31 @@
 {% endblock %}
 
 {% block content %}
-<div class="page-head">
+<div class="page-head page-head-row">
     <div>
         <h1 class="page-head-title">방송용 신청곡 큐 관리</h1>
         <p class="page-head-sub">치지직 방송 감지, 신청곡 승인/대기열, OBS 오버레이 설정을 한 화면에서 제어합니다.</p>
+    </div>
+    <div class="page-head-actions">
+        <button
+            type="button"
+            id="req-sound-toggle"
+            class="btn btn-secondary btn-sm req-sound-btn"
+            aria-pressed="false"
+            title="새 신청곡 도착 시 알림음 켜기/끄기"
+        >
+            <svg class="sound-icon-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+            <svg class="sound-icon-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <line x1="23" y1="9" x2="17" y2="15"/>
+                <line x1="17" y1="9" x2="23" y2="15"/>
+            </svg>
+            <span id="req-sound-label">알림음 ON</span>
+        </button>
     </div>
 </div>
 
@@ -384,22 +405,37 @@
 
 <!-- Waiting Queue -->
 <section class="glass-card sheet-section">
-    <h2 class="section-title" style="margin-bottom: 14px;">대기열 ({{ waiting_requests|length }})</h2>
-    <div class="req-list">
+    <div class="req-section-head">
+        <h2 class="section-title" style="margin: 0;">대기열 ({{ waiting_requests|length }})</h2>
+        <span class="req-section-hint" id="req-reorder-status">드래그하여 순서 변경</span>
+    </div>
+    <div class="req-list" id="waiting-queue-list" data-reorder-url="{% url 'playlist:api_requests_reorder' %}">
         {% for req in waiting_requests %}
-        <article class="req-card" data-req-id="{{ req.pk }}">
-            <div class="req-info">
-                <div class="req-title-row">
-                    <span class="badge badge-meta">#{{ forloop.counter }}</span>
-                    <span class="badge badge-status-PRACTICING">대기중</span>
-                    {% if req.song %}
-                    <a href="{% url 'playlist:song_detail' req.song.pk %}" class="req-song-link">{{ req.song.title }} — {{ req.song.artist }}</a>
-                    {% else %}
-                    <strong>{{ req.song_title }}</strong>
-                    <span class="badge badge-genre-OTHER">자유 신청</span>
-                    {% endif %}
+        <article class="req-card req-card-draggable" data-req-id="{{ req.pk }}" draggable="true">
+            <div class="req-info-with-handle">
+                <span class="req-drag-handle" title="드래그하여 순서 변경" aria-label="드래그하여 순서 변경">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <circle cx="9" cy="6" r="1"/>
+                        <circle cx="15" cy="6" r="1"/>
+                        <circle cx="9" cy="12" r="1"/>
+                        <circle cx="15" cy="12" r="1"/>
+                        <circle cx="9" cy="18" r="1"/>
+                        <circle cx="15" cy="18" r="1"/>
+                    </svg>
+                </span>
+                <div class="req-info">
+                    <div class="req-title-row">
+                        <span class="badge badge-meta" data-queue-pos>#{{ forloop.counter }}</span>
+                        <span class="badge badge-status-PRACTICING">대기중</span>
+                        {% if req.song %}
+                        <a href="{% url 'playlist:song_detail' req.song.pk %}" class="req-song-link">{{ req.song.title }} — {{ req.song.artist }}</a>
+                        {% else %}
+                        <strong>{{ req.song_title }}</strong>
+                        <span class="badge badge-genre-OTHER">자유 신청</span>
+                        {% endif %}
+                    </div>
+                    <div class="req-meta">신청자: <strong>{{ req.requester }}</strong>{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.created_at|date:"H:i" }}</div>
                 </div>
-                <div class="req-meta">신청자: <strong>{{ req.requester }}</strong>{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.created_at|date:"H:i" }}</div>
             </div>
             <div class="req-actions">
                 <button type="button" class="btn btn-primary btn-sm" data-req-status="PLAYING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">연주 시작</button>
@@ -414,21 +450,36 @@
 </section>
 
 <!-- Recent Done / Skipped -->
-<section class="glass-card sheet-section">
-    <h2 class="section-title" style="margin-bottom: 14px;">최근 처리된 곡</h2>
+<section class="glass-card sheet-section" id="recent-requests-section">
+    <div class="req-section-head">
+        <h2 class="section-title" style="margin: 0;">최근 처리된 곡</h2>
+        <button
+            type="button"
+            id="req-recent-reset-btn"
+            class="btn btn-secondary btn-sm"
+            data-reset-url="{% url 'playlist:api_requests_recent_reset' %}"
+            title="최근 처리된 곡 목록을 비웁니다 (곡의 누적 연주 횟수는 유지됩니다)"
+        >내역 리셋</button>
+    </div>
     <div class="req-list">
         {% for req in recent_requests %}
         <article class="req-card req-card-muted">
             <div class="req-info">
                 <div class="req-title-row">
                     <span class="badge {% if req.status == 'DONE' %}badge-status-READY{% else %}badge-status-PLANNED{% endif %}">{{ req.get_status_display }}</span>
+                    {% if req.status == 'DONE' and req.song and req.song.is_played_today %}
+                    <span class="badge badge-played-today">오늘 완료</span>
+                    {% endif %}
+                    {% if req.song and req.song.play_count %}
+                    <span class="badge badge-meta">누적 {{ req.song.play_count }}회</span>
+                    {% endif %}
                     {% if req.song %}
                     <a href="{% url 'playlist:song_detail' req.song.pk %}" class="req-song-link">{{ req.song.title }} — {{ req.song.artist }}</a>
                     {% else %}
                     <span>{{ req.song_title }}</span>
                     {% endif %}
                 </div>
-                <div class="req-meta">신청자: {{ req.requester }}{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.created_at|date:"m/d H:i" }}</div>
+                <div class="req-meta">신청자: {{ req.requester }}{% if req.message %} &middot; {{ req.message }}{% endif %} &middot; {{ req.completed_at|default:req.created_at|date:"m/d H:i" }}</div>
             </div>
             <div class="req-actions">
                 <button type="button" class="btn btn-secondary btn-sm" data-req-status="WAITING" data-req-url="{% url 'playlist:api_request_status' req.pk %}">다시 대기</button>
@@ -799,6 +850,9 @@
                 }
                 applyStreamState(data.state);
                 if (controlMsg) controlMsg.textContent = data.message || '반영되었습니다.';
+                if (data.state && data.state.recent_reset_triggered) {
+                    window.location.reload();
+                }
             } catch (err) {
                 if (controlMsg) {
                     controlMsg.textContent = '네트워크 오류가 발생했습니다.';
@@ -828,6 +882,262 @@
             });
         });
     }
+
+    // Waiting Queue Drag & Drop Reorder
+    let isDraggingQueue = false;
+    const waitingList = document.getElementById('waiting-queue-list');
+    const reorderStatus = document.getElementById('req-reorder-status');
+    if (waitingList) {
+        let draggedCard = null;
+        let previousOrder = [];
+
+        function getCards() {
+            return Array.from(waitingList.querySelectorAll('.req-card-draggable'));
+        }
+
+        function renumberBadges() {
+            getCards().forEach((card, idx) => {
+                const pos = card.querySelector('[data-queue-pos]');
+                if (pos) pos.textContent = `#${idx + 1}`;
+            });
+        }
+
+        function clearDragStyles() {
+            getCards().forEach((c) => {
+                c.classList.remove('is-dragging', 'is-drag-over');
+            });
+        }
+
+        async function persistQueueOrder() {
+            const ids = getCards().map((c) => Number(c.dataset.reqId)).filter((n) => Number.isInteger(n) && n > 0);
+            if (!ids.length) return;
+            if (reorderStatus) reorderStatus.textContent = '순서 저장 중...';
+            try {
+                const resp = await fetch(waitingList.dataset.reorderUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrf,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify({ order: ids }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    throw new Error(data.error || '순서 저장에 실패했습니다.');
+                }
+                renumberBadges();
+                if (reorderStatus) reorderStatus.textContent = '순서가 저장되었습니다 (OBS 반영)';
+            } catch (err) {
+                previousOrder.forEach((card) => waitingList.appendChild(card));
+                renumberBadges();
+                if (reorderStatus) reorderStatus.textContent = err.message || '순서 저장 실패';
+            }
+        }
+
+        waitingList.addEventListener('dragstart', (e) => {
+            const card = e.target.closest('.req-card-draggable');
+            if (!card) return;
+            draggedCard = card;
+            isDraggingQueue = true;
+            previousOrder = getCards();
+            card.classList.add('is-dragging');
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', card.dataset.reqId || '');
+            }
+        });
+
+        waitingList.addEventListener('dragover', (e) => {
+            if (!draggedCard) return;
+            e.preventDefault();
+            const target = e.target.closest('.req-card-draggable');
+            if (!target || target === draggedCard) return;
+            getCards().forEach((c) => c.classList.remove('is-drag-over'));
+            target.classList.add('is-drag-over');
+            const rect = target.getBoundingClientRect();
+            const after = (e.clientY - rect.top) > (rect.height / 2);
+            if (after) {
+                waitingList.insertBefore(draggedCard, target.nextSibling);
+            } else {
+                waitingList.insertBefore(draggedCard, target);
+            }
+        });
+
+        waitingList.addEventListener('drop', (e) => {
+            if (!draggedCard) return;
+            e.preventDefault();
+            clearDragStyles();
+            const currentIds = getCards().map((c) => c.dataset.reqId).join(',');
+            const prevIds = previousOrder.map((c) => c.dataset.reqId).join(',');
+            draggedCard = null;
+            isDraggingQueue = false;
+            renumberBadges();
+            if (currentIds !== prevIds) {
+                persistQueueOrder();
+            }
+        });
+
+        waitingList.addEventListener('dragend', () => {
+            clearDragStyles();
+            draggedCard = null;
+            isDraggingQueue = false;
+        });
+    }
+
+    // Manual Reset for Recent Processed Requests
+    const recentResetBtn = document.getElementById('req-recent-reset-btn');
+    if (recentResetBtn) {
+        recentResetBtn.addEventListener('click', async () => {
+            recentResetBtn.disabled = true;
+            try {
+                const resp = await fetch(recentResetBtn.dataset.resetUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrf,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify({}),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    alert(data.error || '내역 리셋에 실패했습니다.');
+                    recentResetBtn.disabled = false;
+                    return;
+                }
+                window.location.reload();
+            } catch (err) {
+                alert('네트워크 오류가 발생했습니다.');
+                recentResetBtn.disabled = false;
+            }
+        });
+    }
+
+    // New Request Notification Chime (Web Audio API) & Mute Toggle + Polling
+    const SOUND_MUTE_KEY = 'pb_req_sound_muted';
+    const soundToggleBtn = document.getElementById('req-sound-toggle');
+    const soundLabelEl = document.getElementById('req-sound-label');
+    let audioCtx = null;
+
+    function isSoundMuted() {
+        try {
+            return localStorage.getItem(SOUND_MUTE_KEY) === '1';
+        } catch (err) {
+            return false;
+        }
+    }
+
+    function setSoundMuted(muted) {
+        try {
+            localStorage.setItem(SOUND_MUTE_KEY, muted ? '1' : '0');
+        } catch (err) {}
+        if (soundToggleBtn) {
+            soundToggleBtn.classList.toggle('is-muted', muted);
+            soundToggleBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+        }
+        if (soundLabelEl) {
+            soundLabelEl.textContent = muted ? '알림음 OFF' : '알림음 ON';
+        }
+    }
+
+    function playNotificationChime() {
+        if (isSoundMuted()) return;
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            if (!audioCtx) audioCtx = new Ctx();
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+            const now = audioCtx.currentTime;
+            const notes = [
+                { freq: 587.33, start: now, duration: 0.12 },
+                { freq: 880.0, start: now + 0.11, duration: 0.18 },
+            ];
+            notes.forEach(({ freq, start, duration }) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, start);
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.exponentialRampToValueAtTime(0.12, start + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(start);
+                osc.stop(start + duration + 0.02);
+            });
+        } catch (err) {}
+    }
+
+    if (soundToggleBtn) {
+        setSoundMuted(isSoundMuted());
+        soundToggleBtn.addEventListener('click', () => {
+            const nextMuted = !isSoundMuted();
+            setSoundMuted(nextMuted);
+            if (!nextMuted) {
+                playNotificationChime();
+            }
+        });
+    }
+
+    const POLL_URL = '{% url "playlist:api_requests_poll" %}';
+    const knownRequestIds = new Set(
+        Array.from(document.querySelectorAll('#pending-requests-section [data-req-id], #waiting-queue-list [data-req-id]'))
+            .map((el) => Number(el.dataset.reqId))
+            .filter((n) => Number.isInteger(n) && n > 0)
+    );
+    let lastResetAt = null;
+    try {
+        const streamDataEl = document.getElementById('stream-state-data');
+        if (streamDataEl) {
+            lastResetAt = JSON.parse(streamDataEl.textContent || '{}').recent_requests_reset_at || null;
+        }
+    } catch (err) {}
+
+    async function pollManageState() {
+        if (isDraggingQueue || document.hidden) return;
+        try {
+            const resp = await fetch(POLL_URL, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (!data.ok) return;
+
+            const incoming = [...(data.pending_ids || []), ...(data.waiting_ids || [])];
+            const hasNew = incoming.some((id) => !knownRequestIds.has(id));
+            incoming.forEach((id) => knownRequestIds.add(id));
+
+            if (data.counts) {
+                const map = {
+                    pending: 'req-count-pending',
+                    playing: 'req-count-playing',
+                    waiting: 'req-count-waiting',
+                    done: 'req-count-done',
+                    skipped: 'req-count-skipped',
+                };
+                Object.entries(map).forEach(([k, elId]) => {
+                    const el = document.getElementById(elId);
+                    if (el && typeof data.counts[k] === 'number') {
+                        el.textContent = data.counts[k];
+                    }
+                });
+            }
+
+            const resetChanged = Boolean(data.recent_requests_reset_at && data.recent_requests_reset_at !== lastResetAt);
+            if (hasNew) {
+                playNotificationChime();
+                setTimeout(() => window.location.reload(), 450);
+            } else if (resetChanged) {
+                lastResetAt = data.recent_requests_reset_at;
+                window.location.reload();
+            }
+        } catch (err) {}
+    }
+
+    setInterval(pollManageState, 5000);
 })();
 </script>
 {% endblock %}
